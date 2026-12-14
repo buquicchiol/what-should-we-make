@@ -216,26 +216,31 @@ const MP = (() => {
   }
 
   /* Quantities */
-  const FR = [[0, ''], [0.125, '⅛'], [0.25, '¼'], [1 / 3, '⅓'], [0.5, '½'], [2 / 3, '⅔'], [0.75, '¾'], [1, '']];
+  const FR = [[0, ''], [0.125, '⅛'], [0.25, '¼'], [1 / 3, '⅓'], [0.375, '⅜'], [0.5, '½'], [0.625, '⅝'], [2 / 3, '⅔'], [0.75, '¾'], [0.875, '⅞'], [1, '']];
   function fq(x) {
     if (x == null || !isFinite(x)) return '';
     let w = Math.floor(x + 1e-6); const f = x - w;
-    const hit = FR.find(([v]) => Math.abs(f - v) < 0.04);
+    // the nearest fraction, not the first one in range: 0.66 is ⅔, not ⅝
+    const best = FR.reduce((b, c) => Math.abs(f - c[0]) < Math.abs(f - b[0]) ? c : b);
+    const hit = Math.abs(f - best[0]) < 0.04 ? best : null;
     if (!hit) return String(Math.round(x * 100) / 100);
     if (hit[0] === 1) w += 1;
     const g = hit[0] === 1 ? '' : hit[1];
     return w ? w + g : (g || '0');
   }
-  const UPL = { cup: 'cups', clove: 'cloves', bunch: 'bunches', inch: 'inches', stalk: 'stalks', head: 'heads', pint: 'pints', block: 'blocks', slice: 'slices', can: 'cans', jar: 'jars', pinch: 'pinches', package: 'packages', piece: 'pieces', sprig: 'sprigs' };
+  const UPL = { cup: 'cups', clove: 'cloves', bunch: 'bunches', inch: 'inches', stalk: 'stalks', head: 'heads', pint: 'pints', block: 'blocks', slice: 'slices', can: 'cans', jar: 'jars', pinch: 'pinches', quart: 'quarts', package: 'packages', piece: 'pieces', sprig: 'sprigs' };
   function unitFmt(u, q) {
     if (!u) return '';
     if (q == null || q <= 1) return u;
     const parts = u.split(' '), last = parts.pop();
     return [...parts, UPL[last] || last].join(' ');
   }
+  // foods you count by the clove, slice or pinch stay singular: 2 garlic, 4 bacon, 3 cardamom
+  const MASS_RE = /(garlic|bread|bacon|shrimp|cardamom|ginger|celery|anise|thyme|fennel|yeast|broth|stock|mint|cayenne|cilantro|flour|corn|sugar|pork|veal|beef|lamb|ham|basil|cumin|powder|cheese|parsley|dough|water|butter|oil|extract|zest|arugula|mackerel|herring|trout|salmon|tuna|cod|hake|cinnamon|allspice|dill|masarepa|sauce|mascarpone|ricotta|mozzarella|rice|salt|spinach|kale|pastry|pak choi|pak koi|yuca|casabe|llave|naan bread|seasoning|paprika|turmeric|oregano|rosemary|sage|tarragon|coriander|nutmeg|vinegar|honey|syrup|cream|milk|yogh?urt|tofu|tempeh|squid|octopus|barramundi|broccoli|cauliflower|quinoa|couscous|polenta|cornmeal)$/i;
   function plural(n) {
+    if (MASS_RE.test(n)) return n;
     if (/(s|x|z|ch|sh)$/.test(n)) return n;
-    if (/(potato|tomato)$/.test(n)) return n + 'es';
+    if (/(potato|tomato|mango|chilli|chili)$/.test(n)) return n + 'es';
     if (/[^aeiou]y$/.test(n)) return n.slice(0, -1) + 'ies';
     return n + 's';
   }
@@ -262,8 +267,9 @@ const MP = (() => {
   /* Combined shopping list for the week, after swaps and skips. */
   function grocery(list, ex, dict, prefs) {
     const map = new Map();
-    for (const { r, m } of list) {
-      for (const x of resolve(r, ex, dict, check(r, ex, dict, prefs))) {
+    for (const { r, m, ex: own } of list) {
+      const e0 = own || ex;
+      for (const x of resolve(r, e0, dict, check(r, e0, dict, prefs))) {
         if (x.skip) continue;
         const raw = x.swap ? x.swap.to : x.def;
         if (!raw) continue;
@@ -280,13 +286,132 @@ const MP = (() => {
     }
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
-  function groceryQty(e) {
+  /* Units. Spoons stay spoons in both systems (metric kitchens use 5 and 15 ml spoons); cans and jars are package sizes. */
+  const VOL_ML = { tsp: 4.92892, tbsp: 14.7868, cup: 236.588, 'fl oz': 29.5735, pint: 473.176, quart: 946.353, ml: 1, l: 1000 };
+  const WT_G = { g: 1, kg: 1000, oz: 28.3495, lb: 453.592 };
+  const near = (x, step) => Math.max(step, Math.round(x / step) * step);
+  function spoons(ml) {
+    const tsp = ml / VOL_ML.tsp;
+    return tsp < 2.9 ? { q: near(tsp, tsp < 1 ? 0.125 : 0.25), u: 'tsp' } : { q: near(ml / VOL_ML.tbsp, 0.5), u: 'tbsp' };
+  }
+  function volIn(ml, sys) {
+    if (ml < 59) return spoons(ml);
+    if (sys === 'metric') return ml >= 1000 ? { q: near(ml / 1000, 0.05), u: 'l' } : { q: near(ml, ml >= 250 ? 10 : 5), u: 'ml' };
+    const cups = ml / VOL_ML.cup;
+    return cups >= 8 ? { q: near(ml / VOL_ML.quart, 0.25), u: 'quart' } : { q: near(cups, cups >= 2 ? 0.25 : 0.125), u: 'cup' };
+  }
+  function wtIn(g, sys) {
+    if (sys === 'metric') return g >= 1000 ? { q: near(g / 1000, 0.05), u: 'kg' } : { q: near(g, g >= 100 ? 10 : g >= 20 ? 5 : 1), u: 'g' };
+    if (g < 14) return { q: near(g, 1), u: 'g' }; // a gram of saffron reads better as grams than as 0.04 oz
+    const oz = g / WT_G.oz;
+    return oz >= 16 ? { q: near(g / WT_G.lb, 0.25), u: 'lb' } : { q: near(oz, oz >= 4 ? 1 : 0.25), u: 'oz' };
+  }
+  /* One recipe amount in US or metric; spoons, counts and package sizes stay as written. */
+  function convertQty(q, u, sys) {
+    const k = unitNorm(u);
+    if (q == null || (sys !== 'us' && sys !== 'metric')) return { q, u };
+    if (WT_G[k]) {
+      if ((sys === 'us') === (k === 'oz' || k === 'lb')) return { q, u: k };
+      return wtIn(q * WT_G[k], sys);
+    }
+    if (VOL_ML[k] && k !== 'tsp' && k !== 'tbsp') {
+      if ((sys === 'us') === (k !== 'ml' && k !== 'l')) return { q, u: k };
+      return volIn(q * VOL_ML[k], sys);
+    }
+    return { q, u: k };
+  }
+  /* A grocery line. With a system, every volume merges into one amount and every weight into another. */
+  function groceryQty(e, sys) {
     const parts = [];
+    let ml = 0, g = 0, hasV = false, hasW = false;
     for (const [u, q] of e.units) {
       if (q == null) continue;
+      const k = unitNorm(u);
+      if (sys && VOL_ML[k]) { ml += q * VOL_ML[k]; hasV = true; continue; }
+      if (sys && WT_G[k]) { g += q * WT_G[k]; hasW = true; continue; }
       parts.push(!u && e.def.per ? perText(e.def, q) : u ? amount(q, u) : fq(q));
     }
-    return parts.join(' + ');
+    const out = [];
+    if (hasW) { const w = wtIn(g, sys); out.push(amount(w.q, w.u)); }
+    if (hasV) { const v = volIn(ml, sys); out.push(amount(v.q, v.u)); }
+    return out.concat(parts).join(' + ');
+  }
+  /* Oven and doneness temperatures get the other scale in parentheses, unless the step already gives both.
+     Doneness temperatures round to 1 degree, never down past safe; oven temperatures to 5. */
+  function tempNote(text, sys) {
+    const s = String(text == null ? '' : text);
+    const hasF = /\b\d{3}\s?°?\s?F\b/.test(s), hasC = /\b\d{2,3}\s?°?\s?C\b/.test(s);
+    if (hasF && hasC) return s;
+    if (sys === 'metric' && hasF) return s.replace(/\b(\d{3})(\s?°\s?F\b|F\b)/g, (m, d) => {
+      const f = +d;
+      if (f < 100 || f > 600) return m;
+      const c = (f - 32) * 5 / 9;
+      return `${m} (${f < 250 ? Math.ceil(c) : Math.round(c / 5) * 5}°C)`;
+    });
+    if (sys === 'us' && hasC) return s.replace(/\b(\d{2,3})(\s?°\s?C\b|C\b)/g, (m, d) => {
+      const c = +d;
+      if (c < 40 || c > 300) return m;
+      const f = c * 9 / 5 + 32;
+      return `${m} (${c < 120 ? Math.ceil(f) : Math.round(f / 5) * 5}°F)`;
+    });
+    return s;
+  }
+
+  /* Days as YYYY-MM-DD in local time, figured at noon so a daylight-saving change can't skip or repeat one. */
+  const isoDay = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+  const dayDate = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d, 12); };
+  const addDays = (s, n) => { const d = dayDate(s); d.setDate(d.getDate() + n); return isoDay(d); };
+  const daysBetween = (a, b) => Math.round((dayDate(b) - dayDate(a)) / 864e5);
+  const isDay = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && isoDay(dayDate(s)) === s;
+
+  /* Fill cook days with dishes everyone eating can have. Scores favor variety (protein, cuisine), dishes whose
+     fridge life reaches the next cook day (or that freeze), shared perishables (less waste), loved dishes, and
+     fewer swaps. o.rand makes it testable. Returns [{ id, day, m }] with a batch size that covers the meals. */
+  function planWeek(o) {
+    const eaters = (o.eaters || []).map(p => Object.assign({}, p, { on: true }));
+    const ex = exclusions(eaters), n = Math.max(1, eaters.length), meals = o.mealsPerDay || 1, per = o.perDay || 1;
+    const rand = o.rand || Math.random, marks = o.marks || {}, taken = o.taken || new Set(), already = o.already || {};
+    const PERISH = new Set(['produce', 'dairy', 'meat', 'seafood', 'bakery']);
+    const COMMON = new Set(['yellow onion', 'red onion', 'garlic', 'lemon', 'lime', 'ginger']);
+    const info = [];
+    for (const r of o.recipes) {
+      if (taken.has(r.id) || marks[r.id] === -1 || (o.filter && !o.filter(r))) continue;
+      const ck = check(r, ex, o.dict, o.prefs);
+      if (!ck.ok) continue;
+      const ings = new Set();
+      for (const x of resolve(r, ex, o.dict, ck)) {
+        if (x.skip) continue;
+        const d = x.swap ? x.swap.to : x.def;
+        if (d && PERISH.has(d.a) && !COMMON.has(d.n)) ings.add(d.buy && o.dict[d.buy] ? d.buy : d.n);
+      }
+      info.push({ r, swaps: ck.swap.length, ings });
+    }
+    const cook = [...new Set(o.cookDays || [])].filter(isDay).sort(), picks = [], prot = {}, cuis = {}, used = new Set();
+    cook.forEach((day, i) => {
+      const gap = Math.max(1, daysBetween(day, cook[i + 1] || o.end || addDays(day, 7)));
+      for (let k = Math.max(0, per - (already[day] || 0)); k > 0; k--) {
+        let best = null, bestS = -Infinity;
+        for (const it of info) {
+          const r = it.r;
+          if (picks.some(p => p.id === r.id)) continue;
+          let s = rand();
+          if (marks[r.id] === 1) s += 1.5;
+          s -= 1.5 * (prot[r.p] || 0) + 0.75 * (cuis[r.c] || 0);
+          s += r.f + 1 >= gap ? 1 : r.z ? 0.3 : -1;
+          let shared = 0;
+          for (const g of it.ings) if (used.has(g)) shared++;
+          s += Math.min(1.5, 0.3 * shared) - 0.2 * it.swaps - (r.t > 90 ? 0.5 : 0);
+          if (s > bestS) { bestS = s; best = it; }
+        }
+        if (!best) return;
+        const r = best.r, need = n * meals * Math.min(gap, r.f + 1) / per;
+        picks.push({ id: r.id, day, m: [1, 1.5, 2].find(x => r.s * x >= need) || 2 });
+        prot[r.p] = (prot[r.p] || 0) + 1;
+        cuis[r.c] = (cuis[r.c] || 0) + 1;
+        best.ings.forEach(g => used.add(g));
+      }
+    });
+    return picks;
   }
 
   /* Rules detector for text we didn't write (imports, invented recipes). Negatives are stripped first. */
@@ -361,7 +486,9 @@ const MP = (() => {
     head: 'head', heads: 'head', stalk: 'stalk', stalks: 'stalk', pinch: 'pinch', pinches: 'pinch', slice: 'slice', slices: 'slice',
     package: 'package', packages: 'package', pkg: 'package', inch: 'inch', inches: 'inch', piece: 'piece', pieces: 'piece',
     sprig: 'sprig', sprigs: 'sprig', pint: 'pint', pints: 'pint', quart: 'quart', quarts: 'quart', g: 'g', gram: 'g', grams: 'g',
-    kg: 'kg', ml: 'ml', l: 'l', liter: 'l', liters: 'l', litre: 'l', block: 'block', blocks: 'block',
+    kg: 'kg', ml: 'ml', l: 'l', liter: 'l', liters: 'l', litre: 'l', litres: 'l', block: 'block', blocks: 'block',
+    tblsp: 'tbsp', tblsps: 'tbsp', tbls: 'tbsp', millilitre: 'ml', millilitres: 'ml', milliliter: 'ml', milliliters: 'ml',
+    kilogram: 'kg', kilograms: 'kg', kilo: 'kg', kilos: 'kg', 'fl oz': 'fl oz', 'fl. oz': 'fl oz', 'fluid ounce': 'fl oz', 'fluid ounces': 'fl oz',
   };
   function unitNorm(u) {
     const raw = String(u || '').trim().replace(/\.$/, '');
@@ -620,7 +747,8 @@ const MP = (() => {
     ALLERGENS, AKEYS, DIETS, GROUPS, TAG_LABEL, ALL_TAGS, PROTEINS, AISLES,
     ROLE_ITEMS, ROLE_LABEL, MEALS, roleFamily, recipeSignals, ruleRole, mealOf, sourceOf,
     norm, fold, singular, allergyKeys, aliasOf, termHits, hidHit, softNotes, hiddenIn, exclusions, conflicts, check, resolve, whyText, inPool, orderSwaps, swapOptions, perText,
-    fq, unitFmt, nameFmt, oneOf, amount, plural, grocery, groceryQty, scanTags, lookup, unitNorm, parseQ, parseLines,
+    fq, unitFmt, nameFmt, oneOf, amount, plural, grocery, groceryQty, convertQty, volIn, wtIn, tempNote,
+    isoDay, dayDate, addDays, daysBetween, isDay, planWeek, scanTags, lookup, unitNorm, parseQ, parseLines,
     buildIngredient, buildRecipe, sanitizeCustom, parseLine, fromLD, clean, guessProtein,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -637,6 +765,8 @@ const ls = {
 const COLS = ['people', 'week', 'marks', 'custom', 'settings'];
 const AISLE_L = { produce: 'Produce', meat: 'Meat', seafood: 'Seafood', dairy: 'Dairy and eggs', bakery: 'Bread and tortillas', pantry: 'Pantry', frozen: 'Frozen' };
 const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const units = () => ls.get('mp.units') === 'metric' ? 'metric' : 'us';
+const unitSw = () => `<span class="unitsw" role="group" aria-label="Units">${[['us', 'US'], ['metric', 'Metric']].map(([k, l]) => `<button class="chip sm" type="button" data-units="${k}" aria-pressed="${units() === k}">${l}</button>`).join('')}</span>`;
 
 let D = {}, R = [], ALL = [], byId = new Map();
 const S = { people: {}, week: {}, marks: {}, custom: {}, settings: {} };
@@ -691,7 +821,7 @@ function step() {
 }
 
 /* ---------- storage: shared db when the page runs in Claude, this device otherwise ---------- */
-function say(m) { $('#note').textContent = m || ''; }
+function say(m) { $('#note').textContent = m || ''; const pn = $('#plNote'); if (pn && planning) pn.textContent = m || ''; }
 function impSay(m) { $('#impNote').textContent = m || ''; }
 function persistLocal() { ls.set(mode === 'db' ? 'mp.mirror' : 'mp.state', S); }
 async function put(col, id, val) {
@@ -813,7 +943,7 @@ function renderPick() {
 }
 const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 function ingLine(x, blocked, ex) {
-  const q = x.ing.q, u = x.ing.u, amt = MP.amount(q, u);
+  const cv = MP.convertQty(x.ing.q, x.ing.u, units()), q = cv.q, u = cv.u, amt = MP.amount(q, u);
   const note = x.ing.m ? ', ' + esc(x.ing.m) : '';
   const base = nameOf(x).split(',')[0];
   if (x.skip) return `<li><s class="muted">${esc(amt)} ${esc(base)}</s><span class="why">Skip it: ${esc(x.skip.why.map(MP.whyText).join('; '))}</span></li>`;
@@ -839,7 +969,7 @@ function renderRec() {
   const blocked = new Map(ck.block.filter(b => b.ing && b.why).map(b => [b.ing, b]));
   $('#rserv').textContent = `Serves ${r.se ? 'about ' : ''}${r.s}. Scale it on the week list.` + (ck.swap.some(sw => sw.ing && MP.swapOptions(sw.ing.d || D[sw.ing.n], ex, D).length > 1) ? ' Tap a substitute to make it your household default.' : '');
   $('#rings').innerHTML = MP.resolve(r, ex, D, ck).map(x => ingLine(x, blocked, ex)).join('');
-  $('#rsteps').innerHTML = r.st.length ? r.st.map(s => `<li>${esc(s)}</li>`).join('') : `<li>The method is on ${safeUrl(r.src) ? `<a href="${esc(safeUrl(r.src))}" rel="noopener">the original page</a>` : 'the original page'}.</li>`;
+  $('#rsteps').innerHTML = r.st.length ? r.st.map(s => `<li>${esc(MP.tempNote(s, units()))}</li>`).join('') : `<li>The method is on ${safeUrl(r.src) ? `<a href="${esc(safeUrl(r.src))}" rel="noopener">the original page</a>` : 'the original page'}.</li>`;
   $('#rtip').textContent = r.tip || '';
   $('#rstore').textContent = `Fridge: eat within ${r.f} days of cooking. ${r.z ? 'Freezer: freezes well, best within 2–3 months.' : 'Freezer: doesn’t freeze well.'}`;
 }
@@ -853,27 +983,30 @@ function personShell() {
 <form class="adddl"><input list="ingList" placeholder="avocado, cilantro, olives…" aria-label="A food this person won't eat or is allergic to" maxlength="60" autocomplete="off"><span class="dlbtns"><button class="btn" type="submit" value="dl">Won't eat</button><button class="btn" type="submit" value="al">Allergy</button></span></form>
 <p class="hint muted"></p>`;
 }
+function fillPerson(el, p, lock) {
+  const nm = $('.pname', el);
+  if (document.activeElement !== nm) nm.value = p.name;
+  nm.disabled = lock;
+  $('[data-act=on]', el).setAttribute('aria-pressed', String(p.on));
+  $('[data-act=on]', el).textContent = p.on ? 'Eating this week' : 'Not eating this week';
+  el.querySelectorAll('[data-al]').forEach(b => { b.setAttribute('aria-pressed', String(p.allergens.includes(b.dataset.al))); b.disabled = lock; });
+  $('.xal', el).innerHTML = p.allergyFoods.map((t, i) => `<button class="chip xa" type="button" data-act="unalf" data-i="${i}" aria-label="Remove the ${esc(t)} allergy"${lock ? ' disabled' : ''}>${esc(t)} <span aria-hidden="true">×</span></button>`).join('');
+  el.querySelectorAll('[data-di]').forEach(b => { b.setAttribute('aria-pressed', String(p.diets.includes(b.dataset.di))); b.disabled = lock; });
+  $('.dl', el).innerHTML = p.dislikes.length ? p.dislikes.map((d, i) => {
+    const x = `<button class="chip${spicyDl(d) ? '' : ' dx'}" type="button" data-act="undl" data-i="${i}" aria-label="Remove ${esc(d)}"${lock ? ' disabled' : ''}>${spicyDl(d) ? esc(d) + ' ' : ''}<span aria-hidden="true">×</span></button>`;
+    if (spicyDl(d)) return x;
+    const s = p.soft.includes(d);
+    return `<span class="dk"><button class="chip" type="button" data-act="dlsoft" data-i="${i}" aria-pressed="${s}" aria-label="${esc(d)}, OK when mixed into a sauce, broth or batter"${lock ? ' disabled' : ''}>${esc(d)}${s ? ' <small>· OK mixed in</small>' : ''}</button>${x}</span>`;
+  }).join('') : '<span class="muted small">Nothing yet</span>';
+  $('.dlsub', el).hidden = !p.dislikes.some(d => !spicyDl(d));
+}
 function renderPeople() {
   const box = $('#people'), ps = people(), seen = new Set(), lock = !ready || readOnly;
   for (const p of ps) {
     seen.add(p.id);
     let el = [...box.children].find(c => c.dataset.pid === p.id);
     if (!el) { el = document.createElement('article'); el.className = 'person'; el.dataset.pid = p.id; el.innerHTML = personShell(); box.append(el); }
-    const nm = $('.pname', el);
-    if (document.activeElement !== nm) nm.value = p.name;
-    nm.disabled = lock;
-    $('[data-act=on]', el).setAttribute('aria-pressed', String(p.on));
-    $('[data-act=on]', el).textContent = p.on ? 'Eating this week' : 'Not eating this week';
-    el.querySelectorAll('[data-al]').forEach(b => { b.setAttribute('aria-pressed', String(p.allergens.includes(b.dataset.al))); b.disabled = lock; });
-    $('.xal', el).innerHTML = p.allergyFoods.map((t, i) => `<button class="chip xa" type="button" data-act="unalf" data-i="${i}" aria-label="Remove the ${esc(t)} allergy"${lock ? ' disabled' : ''}>${esc(t)} <span aria-hidden="true">×</span></button>`).join('');
-    el.querySelectorAll('[data-di]').forEach(b => { b.setAttribute('aria-pressed', String(p.diets.includes(b.dataset.di))); b.disabled = lock; });
-    $('.dl', el).innerHTML = p.dislikes.length ? p.dislikes.map((d, i) => {
-      const x = `<button class="chip${spicyDl(d) ? '' : ' dx'}" type="button" data-act="undl" data-i="${i}" aria-label="Remove ${esc(d)}"${lock ? ' disabled' : ''}>${spicyDl(d) ? esc(d) + ' ' : ''}<span aria-hidden="true">×</span></button>`;
-      if (spicyDl(d)) return x;
-      const s = p.soft.includes(d);
-      return `<span class="dk"><button class="chip" type="button" data-act="dlsoft" data-i="${i}" aria-pressed="${s}" aria-label="${esc(d)}, OK when mixed into a sauce, broth or batter"${lock ? ' disabled' : ''}>${esc(d)}${s ? ' <small>· OK mixed in</small>' : ''}</button>${x}</span>`;
-    }).join('') : '<span class="muted small">Nothing yet</span>';
-    $('.dlsub', el).hidden = !p.dislikes.some(d => !spicyDl(d));
+    fillPerson(el, p, lock);
   }
   for (const el of [...box.children]) if (!seen.has(el.dataset.pid)) el.remove();
   const order = ps.map(p => p.id).join();
@@ -907,9 +1040,15 @@ function renderStore() {
 }
 
 function weekList() {
-  return Object.entries(S.week).map(([id, w]) => ({ id, m: w && [1, 1.5, 2].includes(w.m) ? w.m : 1, at: (w && +w.at) || 0, r: byId.get(id) }))
-    .filter(x => x.r).sort((a, b) => a.at - b.at);
+  return Object.entries(S.week).map(([id, w]) => ({ id, m: w && [1, 1.5, 2].includes(w.m) ? w.m : 1, at: (w && +w.at) || 0,
+    day: w && MP.isDay(w.day) ? w.day : null, who: w && Array.isArray(w.who) ? w.who.filter(v => typeof v === 'string').slice(0, 40) : null, r: byId.get(id) }))
+    .filter(x => x.r).sort((a, b) => (a.day || '9999').localeCompare(b.day || '9999') || a.at - b.at);
 }
+/* A planned meal can have its own eaters (a dinner party); otherwise it's everyone eating this week. */
+const peopleFor = x => { const ps = people(); return x && x.who ? ps.filter(p => x.who.includes(p.id)).map(p => Object.assign({}, p, { on: true })) : ps.filter(p => p.on); };
+const exFor = x => MP.exclusions(peopleFor(x));
+const fmtDay = (d, long) => MP.dayDate(d).toLocaleDateString(undefined, long ? { weekday: 'long', month: 'short', day: 'numeric' } : { weekday: 'short', month: 'short', day: 'numeric' });
+const weekSet = (id, patch) => { const w = S.week[id] && typeof S.week[id] === 'object' ? S.week[id] : {}; const n = Object.assign({}, w, patch); for (const k of Object.keys(n)) if (n[k] == null) delete n[k]; return put('week', id, n); };
 function dayName(n) { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); }
 function renderWeek() {
   const wk = $('#wk');
@@ -918,8 +1057,8 @@ function renderWeek() {
   const servings = wl.reduce((n, x) => n + x.r.s * x.m, 0);
   $('#wsum').textContent = wl.length ? `${wl.length} ${wl.length === 1 ? 'dish' : 'dishes'} · ${servings} servings` : '';
   wk.innerHTML = wl.length ? wl.map(x => {
-    const ck = MP.check(x.r, ex, D, prefs());
-    return `<li><div><button class="nm" type="button" data-act="pick" data-id="${esc(x.id)}">${esc(x.r.n)}${credSup(x.r, false)}</button><small>${esc([x.r.c, x.r.t + ' min', 'fridge ' + x.r.f + ' days', x.r.z ? 'freezes' : 'fridge only'].join(' · '))}</small>${ck.ok ? '' : `<p class="warn">Doesn’t fit the table anymore: ${esc(blockText(ck))}</p>`}</div>
+    const ck = MP.check(x.r, exFor(x), D, prefs()), eat = x.who ? peopleFor(x) : null;
+    return `<li><div><button class="nm" type="button" data-act="pick" data-id="${esc(x.id)}">${esc(x.r.n)}${credSup(x.r, false)}</button>${x.day ? `<span class="when">Cook ${esc(fmtDay(x.day))}${eat ? ' · for ' + esc(listNames(eat.map(p => p.name || 'someone'))) : ''}</span>` : ''}<small>${esc([x.r.c, x.r.t + ' min', 'fridge ' + x.r.f + ' days', x.r.z ? 'freezes' : 'fridge only'].join(' · '))}</small>${ck.ok ? '' : `<p class="warn">Doesn’t fit the table anymore: ${esc(blockText(ck))}</p>`}</div>
 <select data-act="mult" data-id="${esc(x.id)}" aria-label="Batch size for ${esc(x.r.n)}">${[1, 1.5, 2].map(v => `<option value="${v}"${v === x.m ? ' selected' : ''}>×${v} (${x.r.s * v} servings)</option>`).join('')}</select>
 <button class="link" type="button" data-act="unweek" data-id="${esc(x.id)}">Remove</button></li>`;
   }).join('') : '<li class="empty">Nothing yet. Hit “We’ll make it” on a dish you like, or add one from the full list below.</li>';
@@ -931,22 +1070,22 @@ function renderWeek() {
   renderGroc(wl, ex);
 }
 function renderGroc(wl, ex) {
-  const items = MP.grocery(wl.map(x => ({ r: x.r, m: x.m })), ex, D, prefs());
+  const items = MP.grocery(wl.map(x => ({ r: x.r, m: x.m, ex: exFor(x) })), ex, D, prefs());
   const by = {};
   for (const e of items) (by[e.aisle] = by[e.aisle] || []).push(e);
-  const parts = Object.keys(AISLE_L).filter(a => by[a]).map(a => `<div class="aisle"><h4>${AISLE_L[a]}</h4>${by[a].map(e => `<label class="gi${got[e.name] ? ' done' : ''}"><input type="checkbox" data-g="${esc(e.name)}"${got[e.name] ? ' checked' : ''}><span>${esc(e.name)} <em>${esc(MP.groceryQty(e))}${e.opt ? ' · optional' : ''}</em>${e.def.note ? `<small>${esc(e.def.note)}</small>` : ''}</span></label>`).join('')}</div>`);
+  const parts = Object.keys(AISLE_L).filter(a => by[a]).map(a => `<div class="aisle"><h4>${AISLE_L[a]}</h4>${by[a].map(e => `<label class="gi${got[e.name] ? ' done' : ''}"><input type="checkbox" data-g="${esc(e.name)}"${got[e.name] ? ' checked' : ''}><span>${esc(e.name)} <em>${esc(MP.groceryQty(e, units()))}${e.opt ? ' · optional' : ''}</em>${e.def.note ? `<small>${esc(e.def.note)}</small>` : ''}</span></label>`).join('')}</div>`);
   for (const [a, l] of [['spices', 'Spices to check'], ['staples', 'Staples']]) if (by[a]) parts.push(`<div class="aisle"><h4>${l}</h4><p>${esc(by[a].map(e => e.name).join(', '))}</p></div>`);
   $('#groc').innerHTML = parts.join('') || '<p class="muted">Add dishes to the week and the shopping list builds itself, with swaps applied and amounts combined.</p>';
   $('#copy').disabled = !items.length;
 }
 function groceryText() {
-  const wl = weekList(), ex = EX(), items = MP.grocery(wl.map(x => ({ r: x.r, m: x.m })), ex, D, prefs());
+  const wl = weekList(), ex = EX(), items = MP.grocery(wl.map(x => ({ r: x.r, m: x.m, ex: exFor(x) })), ex, D, prefs());
   const lines = ['This week: ' + wl.map(x => x.r.n + (x.m !== 1 ? ` (×${x.m})` : '')).join('; '), ''];
   for (const a of Object.keys(AISLE_L)) {
     const list = items.filter(e => e.aisle === a);
     if (!list.length) continue;
     lines.push(AISLE_L[a].toUpperCase());
-    for (const e of list) lines.push(`- ${e.name}${MP.groceryQty(e) ? ' — ' + MP.groceryQty(e) : ''}${e.opt ? ' (optional)' : ''}`);
+    for (const e of list) { const qt = MP.groceryQty(e, units()); lines.push(`- ${e.name}${qt ? ' — ' + qt : ''}${e.opt ? ' (optional)' : ''}`); }
     lines.push('');
   }
   for (const [a, l] of [['spices', 'Spices to check'], ['staples', 'Staples']]) { const list = items.filter(e => e.aisle === a); if (list.length) lines.push(l.toUpperCase() + ': ' + list.map(e => e.name).join(', ')); }
@@ -974,7 +1113,10 @@ function renderAll() {
   for (const [id, k] of [['fFreeze', 'freeze'], ['fCold', 'cold'], ['fFav', 'fav']]) $('#' + id).setAttribute('aria-pressed', String(!!F[k]));
   rebuild();
   refreshPool();
+  document.querySelectorAll('.uslot').forEach(el => { el.innerHTML = unitSw(); });
   renderEaters(); renderPick(); renderRec(); renderPeople(); renderStore(); renderWeek(); renderList(); updateDraftFit();
+  $('#syncLink').hidden = mode === 'db';
+  renderPlanner();
 }
 
 /* ---------- people ---------- */
@@ -1244,6 +1386,36 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
   const act = b.dataset.act, id = b.dataset.id, card = b.closest('.person'), r = temp || cur;
+  if (b.dataset.units) { ls.set('mp.units', b.dataset.units); renderAll(); return; }
+  // settings code
+  if (b.id === 'syncCode' || b.id === 'syncLink') {
+    const code = settingsCode($('#syncRecipes').checked), text = b.id === 'syncLink' ? location.href.split('#')[0] + '#settings=' + code : code;
+    if (await copyText(text, () => { $('#syncForm').hidden = false; $('#syncText').value = text; $('#syncText').select(); })) $('#syncNote').textContent = b.id === 'syncLink' ? 'Link copied. Open it on the other device.' : 'Code copied. On the other device, open Who’s eating, tap Paste a code, and paste it.';
+    else $('#syncNote').textContent = 'Copy didn’t work here, so it’s in the box: select it and copy.';
+    return;
+  }
+  if (b.id === 'syncPaste') { $('#syncForm').hidden = false; $('#syncText').value = ''; $('#syncText').focus(); return; }
+  if (b.id === 'syncLoad') { applySettings(); return; }
+  if (b.id === 'syncCancel') { pendingSet = null; $('#syncConfirm').hidden = true; $('#syncNote').textContent = ''; return; }
+  // planner
+  if (b.id === 'toPlanner' || b.id === 'toPlanner2') { openPlanner(true); return; }
+  if (b.id === 'plBack') { closePlanner(false); return; }
+  if (b.id === 'plGroc') { closePlanner(false); setTimeout(() => $('#week').scrollIntoView({ block: 'start' }), 0); return; }
+  if (b.id === 'plFill') { plFill(); return; }
+  if (b.id === 'plClear') { confirmTap(b, 'Tap again to clear', plClear); return; }
+  if (b.dataset.plLen) { setPl({ days: +b.dataset.plLen }); return; }
+  if (b.dataset.plCook) { const c = plCfg(), d = +b.dataset.plCook; setPl({ cook: c.cook.includes(d) ? c.cook.filter(v => v !== d) : c.cook.concat(d).sort() }); return; }
+  if (b.dataset.plPer) { setPl({ per: +b.dataset.plPer }); return; }
+  if (b.dataset.plMeals) { setPl({ meals: +b.dataset.plMeals }); return; }
+  if (b.dataset.plAdd) { plSel = { kind: 'add', day: b.dataset.plAdd, who: null, q: '', seed: (Date.now() % 997) + 1 }; renderPlanner(); scrollPanel(); return; }
+  if (b.dataset.plMeal) { plSel = { kind: 'meal', id: b.dataset.plMeal }; renderPlanner(); scrollPanel(); return; }
+  if (b.dataset.plWho) { plToggleWho(b.dataset.plWho); return; }
+  if (b.dataset.plGuest) { plAddGuest(); return; }
+  if (b.dataset.plPick) { plAddDish(b.dataset.plPick); return; }
+  if (b.dataset.plSurprise) { plSurprise(); return; }
+  if (b.dataset.plOpen && plSel) { const pid = plSel.id; closePlanner(false); showDish(pid); return; }
+  if (b.dataset.plReroll) { plReroll(); return; }
+  if (b.dataset.plRemove && plSel) { const pid = plSel.id; plSel = null; put('week', pid, null); return; }
   switch (b.id) {
     case 'next': temp = null; step(); renderPick(); renderRec(); return;
     case 'make':
@@ -1335,6 +1507,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target;
+  if (f.id === 'syncForm') { const o = readSettings($('#syncText').value); if (o) { showSettings(o); $('#syncNote').textContent = ''; } else $('#syncNote').textContent = 'That doesn’t look like a settings code. Copy it again from the other device.'; return; }
   if (f.id === 'noticeForm') { if ($('#noticeChk').checked) { ls.set('mp.notice', NOTICE_V); closeNotice(); } return; }
   if (f.id === 'impForm') return runImport(false);
   if (f.classList.contains('adddl')) {
@@ -1361,6 +1534,7 @@ document.addEventListener('submit', e => {
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'q') return renderList();
+  if (t.id === 'plQ' && plSel) { plSel.q = t.value.slice(0, 60); return renderPlOpts(); }
   if (t.closest && t.closest('.adddl')) { const card = t.closest('.person'); $('.hint', card).textContent = dislikeHint(t.value); return; }
   if (draft && t.id === 'dName') { draft.n = t.value.trim().slice(0, 90) || 'Untitled recipe'; return; }
   if (draft && t.id === 'dCredit') { const v = t.value.trim().slice(0, 60); if (v) draft.cr = v; else delete draft.cr; return; }
@@ -1382,12 +1556,16 @@ document.addEventListener('change', e => {
   if (t.id === 'fTime') return setF({ time: +t.value || 0 });
   if (t.id === 'fProtein') return setF({ protein: t.value });
   if (t.id === 'fCuisine') return setF({ cuisine: t.value });
-  if (t.dataset.act === 'mult') { const id = t.dataset.id, w = S.week[id] || {}; t.blur(); put('week', id, { m: +t.value, at: w.at || Date.now() }); return; }
+  if (t.dataset.act === 'mult') { const id = t.dataset.id, w = S.week[id] || {}; t.blur(); weekSet(id, { m: +t.value, at: w.at || Date.now() }); return; }
+  if (t.id === 'plStart') { setPl({ start: MP.isDay(t.value) ? t.value : null }); return; }
+  if (t.dataset.plMult != null && plSel) { t.blur(); weekSet(plSel.id, { m: +t.value }); return; }
+  if (t.dataset.plMove != null && plSel) { t.blur(); weekSet(plSel.id, { day: t.value }); return; }
   if (t.dataset.g != null) { if (t.checked) got[t.dataset.g] = 1; else delete got[t.dataset.g]; ls.set('mp.got', got); t.closest('.gi').classList.toggle('done', t.checked); return; }
   if (draft && t.id === 'dProt') { draft.p = t.value; return; }
 });
 document.addEventListener('keydown', e => {
-  if (e.key !== 'n' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Escape' && planning && plSel && !document.querySelector('dialog[open]')) { plSel = null; renderPlanner(); return; }
+  if (e.key !== 'n' || e.metaKey || e.ctrlKey || e.altKey || planning) return;
   const tg = e.target.tagName;
   if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT' || e.target.isContentEditable) return;
   temp = null; step(); renderPick(); renderRec();
@@ -1420,6 +1598,285 @@ function fillStatic() {
   $('#ingList').innerHTML = Object.keys(MP.GROUPS).concat(names).map(n => `<option value="${esc(n)}"></option>`).join('');
 }
 
+/* ---------- settings code: move a household to another device ---------- */
+const SET_PREFIX = 'WSWM1.';
+function b64e(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64d(str) {
+  const bin = atob(str.replace(/-/g, '+').replace(/_/g, '/'));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+function settingsCode(withRecipes) {
+  const builtIn = new Set(R.map(r => r.id)), o = { v: 1, people: S.people, swaps: prefs(), marks: marks(), units: units() };
+  if (withRecipes) o.custom = Object.fromEntries(Object.entries(S.custom).filter(([id]) => !builtIn.has(id)));
+  return SET_PREFIX + b64e(JSON.stringify(o));
+}
+/* Everything in a code is untrusted: rebuild it field by field, the way shared data is read. */
+function readSettings(code) {
+  const raw = String(code || ''), i = raw.indexOf(SET_PREFIX);
+  if (i < 0) return null;
+  let o;
+  try { o = JSON.parse(b64d(raw.slice(i + SET_PREFIX.length).replace(/[^A-Za-z0-9_-].*$/s, ''))); } catch (e) { return null; }
+  if (!o || typeof o !== 'object' || o.v !== 1) return null;
+  const okId = id => typeof id === 'string' && /^[\w-]{1,60}$/.test(id), obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  const people = {};
+  for (const [id, q] of Object.entries(obj(o.people)).slice(0, 40)) {
+    if (!okId(id) || !q || typeof q !== 'object') continue;
+    const allergyFoods = [...new Set(strs(q.allergyFoods).map(MP.norm).filter(Boolean))];
+    const dislikes = [...new Set(strs(q.dislikes).map(MP.norm).filter(t => t && !allergyFoods.includes(t)))];
+    people[id] = { name: String(q.name || '').slice(0, 40), on: q.on !== false, allergens: strs(q.allergens).filter(k => MP.AKEYS.includes(k)), allergyFoods,
+      diets: strs(q.diets).filter(k => MP.DIETS.some(d => d.k === k)), dislikes, soft: strs(q.soft).map(MP.norm).filter(t => dislikes.includes(t)), order: Number.isFinite(+q.order) ? +q.order : 0 };
+  }
+  const swaps = {};
+  for (const [k, v] of Object.entries(obj(o.swaps))) if (D[k] && typeof v === 'string' && (D[k].sw || []).includes(v)) swaps[k] = v;
+  const custom = {}, builtIn = new Set(R.map(r => r.id));
+  for (const [id, v] of Object.entries(obj(o.custom)).slice(0, 300)) { if (!okId(id) || builtIn.has(id)) continue; const r = MP.sanitizeCustom(v, id); if (r) custom[id] = r; }
+  const known = new Set([...builtIn, ...Object.keys(S.custom), ...Object.keys(custom)]), mk = {};
+  for (const [id, v] of Object.entries(obj(o.marks))) { const n = v && typeof v === 'object' ? v.v : v; if (known.has(id) && (n === 1 || n === -1)) mk[id] = { v: n }; }
+  return { people, swaps, custom, marks: mk, units: o.units === 'metric' || o.units === 'us' ? o.units : null };
+}
+let pendingSet = null;
+function showSettings(o) {
+  pendingSet = o;
+  const ps = Object.values(o.people), loved = Object.values(o.marks).filter(m => m.v === 1).length, nope = Object.values(o.marks).length - loved, rec = Object.keys(o.custom).length;
+  const bits = [Object.keys(o.swaps).length ? `${Object.keys(o.swaps).length} swap picks` : '', loved ? `${loved} loved` : '', nope ? `${nope} never-again` : '', rec ? `${rec} ${rec === 1 ? 'recipe' : 'recipes'} you added` : ''].filter(Boolean);
+  const box = $('#syncConfirm');
+  box.hidden = false;
+  box.innerHTML = `<p><b>Load settings for ${esc(listNames(ps.map(q => q.name || 'someone')) || 'nobody')}?</b> This replaces who's eating ${mode === 'db' ? 'in this shared list' : 'on this device'}${bits.length ? ` and adds ${esc(listNames(bits))}` : ''}.</p><div class="chips"><button class="btn hot" type="button" id="syncLoad">Load them</button><button class="link" type="button" id="syncCancel">Cancel</button></div>`;
+  foldPref = false; ls.set('mp.pc', foldPref); renderFold(people());
+  box.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
+}
+async function applySettings() {
+  const o = pendingSet;
+  if (!o) return;
+  if (!ready || readOnly) { $('#syncNote').textContent = readOnly ? 'This list is view-only for you.' : 'Still connecting. Try again in a moment.'; return; }
+  pendingSet = null; $('#syncConfirm').hidden = true;
+  for (const id of Object.keys(S.people)) if (!o.people[id]) await put('people', id, null);
+  for (const [id, q] of Object.entries(o.people)) await put('people', id, q);
+  if (Object.keys(o.swaps).length) await put('settings', 'swaps', Object.assign(prefs(), o.swaps));
+  for (const [id, v] of Object.entries(o.marks)) await put('marks', id, v);
+  for (const [id, r] of Object.entries(o.custom)) if (!S.custom[id]) await put('custom', id, r);
+  if (o.units) ls.set('mp.units', o.units);
+  renderAll();
+  $('#syncNote').textContent = 'Loaded. Who’s eating, swaps and favorites now match the other device.';
+}
+function settingsFromHash() {
+  const h = location.hash || '';
+  if (!h.startsWith('#settings=')) return;
+  const o = readSettings(decodeURIComponent(h.slice(10)));
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* sandboxed frame */ }
+  if (o) showSettings(o); else $('#syncNote').textContent = 'That settings link didn’t work. Copy a fresh one from the other device.';
+}
+
+/* ---------- the planner: cook days, fridge life, and meals with their own guests ---------- */
+let planning = false, plSel = null;
+const PL_COLORS = ['201 50 22', '17 128 118', '120 81 169', '176 118 0', '38 104 196', '52 132 64', '196 54 120', '128 88 52'];
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function plCfg() {
+  const c = Object.assign({ start: null, days: 7, cook: [0, 3], per: 2, meals: 1 }, ls.get('mp.plan') || {});
+  if (![7, 14].includes(c.days)) c.days = 7;
+  if (![1, 2, 3].includes(c.per)) c.per = 2;
+  if (![1, 2].includes(c.meals)) c.meals = 1;
+  c.cook = Array.isArray(c.cook) ? c.cook.filter(n => Number.isInteger(n) && n >= 0 && n <= 6) : [0, 3];
+  if (!MP.isDay(c.start)) c.start = null;
+  return c;
+}
+function setPl(patch) { ls.set('mp.plan', Object.assign(plCfg(), patch)); renderPlanner(); }
+const todayIso = () => MP.isoDay(new Date());
+function plDays() { const c = plCfg(), st = c.start || todayIso(); return Array.from({ length: c.days }, (_, i) => MP.addDays(st, i)); }
+const plColor = id => PL_COLORS[[...String(id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % PL_COLORS.length];
+const plFilter = () => { const mk = marks(); return r => MP.inPool(r, Object.assign({}, F, { fav: false }), mk); };
+function plSay(m) { $('#plNote').textContent = m || ''; }
+function openPlanner(push) {
+  planning = true; plSel = null;
+  document.body.classList.add('planning');
+  $('#planner').hidden = false;
+  if (push) { try { history.pushState({ planner: 1 }, '', '#planner'); } catch (e) { /* sandboxed frame */ } }
+  plSay('');
+  renderPlanner();
+  window.scrollTo(0, 0);
+  $('#plH').focus({ preventScroll: true });
+}
+function closePlanner(fromHistory) {
+  if (!planning) return;
+  planning = false; plSel = null;
+  document.body.classList.remove('planning');
+  $('#planner').hidden = true;
+  if (!fromHistory && location.hash === '#planner') { try { history.back(); } catch (e) { /* sandboxed frame */ } }
+}
+window.addEventListener('popstate', () => { if (planning && location.hash !== '#planner') closePlanner(true); else if (!planning && location.hash === '#planner') openPlanner(false); });
+
+function renderPlanner() {
+  if (!planning || !R.length) return;
+  const c = plCfg(), days = plDays(), today = todayIso(), ps = people(), on = ps.filter(q => q.on);
+  $('#plFor').textContent = on.length ? `Planning for ${listNames(on.map(q => q.name || 'someone'))}, who's eating this week, with the filters from the main page. Add guests to any single meal.` : 'Nobody is marked as eating this week. Add people under Who’s eating first.';
+  $('#plStart').value = days[0];
+  const chip = (attr, v, label, on2) => `<button class="chip sm" type="button" ${attr}="${v}" aria-pressed="${on2}">${label}</button>`;
+  $('#plLen').innerHTML = [[7, '1 week'], [14, '2 weeks']].map(([v, l]) => chip('data-pl-len', v, l, c.days === v)).join('');
+  $('#plCook').innerHTML = WD.map((d, i) => chip('data-pl-cook', i, d, c.cook.includes(i))).join('');
+  $('#plPer').innerHTML = [1, 2, 3].map(v => chip('data-pl-per', v, v, c.per === v)).join('');
+  $('#plMeals').innerHTML = [[1, 'One'], [2, 'Two, lunch too']].map(([v, l]) => chip('data-pl-meals', v, l, c.meals === v)).join('');
+  const wl = weekList().filter(x => x.day), covered = new Set(), rows = [];
+  for (let i = 0; i < days.length; i += 7) rows.push(days.slice(i, i + 7));
+  $('#plCal').innerHTML = rows.map(row => {
+    const r0 = row[0], rN = row[row.length - 1];
+    const segs = wl.map(x => ({ x, a: x.day, b: MP.addDays(x.day, x.r.f) })).filter(g => g.b >= r0 && g.a <= rN)
+      .map(g => Object.assign(g, { from: Math.max(0, MP.daysBetween(r0, g.a)), to: Math.min(row.length - 1, MP.daysBetween(r0, g.b)) }))
+      .sort((g, h) => g.from - h.from || (h.to - h.from) - (g.to - g.from));
+    const lanes = [];
+    for (const g of segs) {
+      let l = lanes.findIndex(end => end < g.from);
+      if (l < 0) { l = lanes.length; lanes.push(-1); }
+      lanes[l] = g.to; g.lane = l;
+      for (let i = g.from; i <= g.to; i++) covered.add(row[i]);
+    }
+    const head = row.map((d, i) => {
+      const dd = MP.dayDate(d), sel = plSel && plSel.kind === 'add' && plSel.day === d;
+      return `<button class="pday${covered.has(d) ? '' : ' gap'}${d === today ? ' today' : ''}${sel ? ' sel' : ''}" type="button" data-pl-add="${d}" style="grid-column:${i + 1}" aria-label="Add a dish on ${esc(fmtDay(d, true))}"><b>${WD[dd.getDay()]}</b><span>${dd.getDate()}</span></button>`;
+    }).join('');
+    const bars = segs.map(g => {
+      const x = g.x, span = g.to - g.from + 1, starts = g.a >= r0, ck = MP.check(x.r, exFor(x), D, prefs());
+      const label = `${x.r.n}: cook ${fmtDay(x.day)}, eat by ${fmtDay(g.b)}${x.r.z ? ', freezes' : ''}${x.who ? ', with its own guest list' : ''}${ck.ok ? '' : ', doesn’t fit everyone eating it'}`;
+      const cls = 'pbar' + (starts ? (span === 1 ? ' one' : ' starts') : '') + (ck.ok ? '' : ' bad') + (plSel && plSel.kind === 'meal' && plSel.id === x.id ? ' sel' : '');
+      return `<button class="${cls}" type="button" data-pl-meal="${esc(x.id)}" style="grid-column:${g.from + 1} / span ${span};grid-row:${g.lane + 2};--c:${plColor(x.id)};--span:${span}" aria-label="${esc(label)}"><span>${esc(x.r.n)}</span>${x.r.z ? '<i aria-hidden="true">❄</i>' : ''}${x.who ? '<i aria-hidden="true">+</i>' : ''}</button>`;
+    }).join('');
+    return `<div class="cal" style="grid-template-rows:auto${lanes.length ? ` repeat(${lanes.length}, 34px)` : ''}">${head}${bars}</div>`;
+  }).join('');
+  const inWin = wl.filter(x => x.day >= days[0] && x.day <= days[days.length - 1]), gaps = days.filter(d => !covered.has(d));
+  const servings = inWin.reduce((n, x) => n + x.r.s * x.m, 0);
+  $('#plSum').textContent = `${inWin.length} ${inWin.length === 1 ? 'dish' : 'dishes'}${inWin.length ? ` · ${servings} servings` : ''}. ` + (gaps.length === days.length ? 'Nothing planned yet.' : gaps.length ? `Nothing in the fridge on ${listNames(gaps.map(d => fmtDay(d)))}.` : 'Every day has something in the fridge.');
+  renderPlPanel();
+}
+function plChips(selected) {
+  return people().map(q => `<button class="chip sm" type="button" data-pl-who="${esc(q.id)}" aria-pressed="${selected.includes(q.id)}">${esc(q.name || 'Someone')}${q.on ? '' : ' <small>· guest</small>'}</button>`).join('') + '<button class="link" type="button" data-pl-guest="1">Add a guest</button>';
+}
+function plWho() {
+  if (!plSel) return [];
+  if (plSel.kind === 'meal') { const x = weekList().find(y => y.id === plSel.id); return x ? peopleFor(x).map(q => q.id) : []; }
+  return plSel.who || people().filter(q => q.on).map(q => q.id);
+}
+function renderPlPanel() {
+  const box = $('#plPanel');
+  if (!plSel) { box.hidden = true; box.innerHTML = ''; return; }
+  const keep = [...box.querySelectorAll('.plguests .person')], who = plWho(), lock = !ready || readOnly;
+  if (plSel.kind === 'meal') {
+    const x = weekList().find(y => y.id === plSel.id);
+    if (!x) { plSel = null; box.hidden = true; box.innerHTML = ''; return; }
+    const eat = peopleFor(x), ck = MP.check(x.r, MP.exclusions(eat), D, prefs()), last = MP.addDays(x.day || todayIso(), x.r.f), days = plDays();
+    if (x.day && !days.includes(x.day)) days.unshift(x.day);
+    box.innerHTML = `<h3>${esc(x.r.n)}${credSup(x.r, false)}</h3>
+<p class="muted">${x.day ? `Cook ${esc(fmtDay(x.day, true))}, eat by ${esc(fmtDay(last, true))}.` : ''} ${x.r.z ? 'Freezes well: freeze what you won’t eat by then on cook day.' : 'Doesn’t freeze well, so plan to finish it.'}</p>
+${ck.ok ? `<p class="okline">Fits ${esc(listNames(eat.map(q => q.name || 'someone')) || 'everyone')}${ck.swap.length || ck.skip.length ? `, adjusted: ${esc(adjText(ck))}` : ''}.</p>` : `<p class="warn">Doesn’t fit: ${esc(blockText(ck))}. Swap it for another dish below.</p>`}
+<p class="lab">Who's eating this meal</p><div class="chips">${plChips(who)}</div>
+<div class="plguests"></div>
+<div class="plrow"><label>Batch<select data-pl-mult="1">${[1, 1.5, 2].map(v => `<option value="${v}"${v === x.m ? ' selected' : ''}>×${v} (${x.r.s * v} servings)</option>`).join('')}</select></label>
+<label>Cook on<select data-pl-move="1">${days.map(d => `<option value="${d}"${d === x.day ? ' selected' : ''}>${esc(fmtDay(d))}</option>`).join('')}</select></label></div>
+<div class="acts"><button class="btn" type="button" data-pl-open="1">Open the recipe</button><button class="btn" type="button" data-pl-reroll="1">Swap for another</button><button class="link" type="button" data-pl-remove="1">Remove</button></div>`;
+  } else {
+    box.innerHTML = `<h3>Add a dish on ${esc(fmtDay(plSel.day, true))}</h3>
+<p class="lab">Who's eating</p><div class="chips">${plChips(who)}</div>
+<div class="plguests"></div>
+<div class="acts"><button class="btn hot" type="button" data-pl-surprise="1">Surprise me</button></div>
+<input class="field" id="plQ" type="search" placeholder="Or search dishes that fit" aria-label="Search dishes that fit everyone eating" autocomplete="off">
+<ul class="plopts" id="plOpts"></ul><p class="muted small" id="plCount"></p>`;
+    $('#plQ').value = plSel.q || '';
+    renderPlOpts();
+  }
+  const g = $('.plguests', box);
+  for (const q of people().filter(q => !q.on && who.includes(q.id))) {
+    let el = keep.find(k => k.dataset.pid === q.id);
+    if (!el) { el = document.createElement('article'); el.className = 'person'; el.dataset.pid = q.id; el.innerHTML = personShell(); }
+    g.append(el);
+    fillPerson(el, q, lock);
+  }
+  box.hidden = false;
+}
+function renderPlOpts() {
+  if (!plSel || plSel.kind !== 'add' || !$('#plOpts')) return;
+  const who = plWho(), eat = people().filter(q => who.includes(q.id)).map(q => Object.assign({}, q, { on: true })), ex = MP.exclusions(eat);
+  const q = MP.fold(plSel.q || ''), mk = marks(), inWeek = new Set(Object.keys(S.week)), seed = plSel.seed || 1;
+  const fits = ALL.filter(r => !inWeek.has(r.id) && mk[r.id] !== -1 && (!q || MP.fold([r.n, r.c, r.p, r.cr || ''].join(' ')).includes(q)) && MP.check(r, ex, D, prefs()).ok);
+  const h = id => [...id].reduce((a, ch) => (a * 33 + ch.charCodeAt(0) + seed * 7919) >>> 0, 5381);
+  const opts = (q ? fits.slice().sort((a, b) => a.n.localeCompare(b.n)) : fits.slice().sort((a, b) => h(a.id) - h(b.id))).slice(0, 12);
+  $('#plOpts').innerHTML = opts.map(r => `<li><button class="nm" type="button" data-pl-pick="${esc(r.id)}">${esc(r.n)}${credSup(r, false)}</button><small>${esc([r.c, (r.te ? '~' : '') + r.t + ' min', 'fridge ' + r.f + ' days', r.z ? 'freezes' : ''].filter(Boolean).join(' · '))}</small></li>`).join('') || '<li class="empty">Nothing fits everyone eating with that search.</li>';
+  $('#plCount').textContent = `${fits.length} ${fits.length === 1 ? 'dish fits' : 'dishes fit'} ${eat.length ? listNames(eat.map(p2 => p2.name || 'someone')) : 'the filters'}.`;
+}
+/* One meal's batch: enough servings for everyone at that meal. */
+const oneMealM = (r, n) => [1, 1.5, 2].find(v => r.s * v >= n) || 2;
+function plAddDish(id) {
+  const r = byId.get(id);
+  if (!r || !plSel || plSel.kind !== 'add') return;
+  const who = plSel.who, n = who ? who.length : people().filter(q => q.on).length, day = plSel.day;
+  const val = { m: oneMealM(r, Math.max(1, n)), at: Date.now(), day };
+  if (who) val.who = who;
+  plSel = { kind: 'meal', id };
+  put('week', id, val);
+}
+function plSurprise() {
+  if (!plSel || plSel.kind !== 'add') return;
+  const who = plWho(), eaters = people().filter(q => who.includes(q.id));
+  const [pick] = MP.planWeek({ recipes: ALL, dict: D, prefs: prefs(), marks: marks(), eaters, cookDays: [plSel.day], perDay: 1, taken: new Set(Object.keys(S.week)), filter: plFilter() });
+  if (!pick) return plSay('Nothing fits everyone eating with the current filters.');
+  plAddDish(pick.id);
+}
+function plReroll() {
+  const x = plSel && weekList().find(y => y.id === plSel.id);
+  if (!x) return;
+  const [pick] = MP.planWeek({ recipes: ALL, dict: D, prefs: prefs(), marks: marks(), eaters: peopleFor(x), cookDays: [x.day || todayIso()], perDay: 1, taken: new Set(Object.keys(S.week)), filter: plFilter() });
+  if (!pick) return plSay('Nothing else fits everyone eating this meal.');
+  const val = { m: x.m, at: x.at || Date.now() };
+  if (x.day) val.day = x.day;
+  if (x.who) val.who = x.who;
+  plSel = { kind: 'meal', id: pick.id };
+  // add the new dish before removing the old one, so the open panel always has a dish to show
+  put('week', pick.id, val);
+  put('week', x.id, null);
+}
+function plToggleWho(pid) {
+  if (!plSel) return;
+  const cur = plWho(), next = cur.includes(pid) ? cur.filter(v => v !== pid) : cur.concat(pid);
+  const onIds = people().filter(q => q.on).map(q => q.id), same = next.length === onIds.length && next.every(v => onIds.includes(v));
+  if (plSel.kind === 'meal') weekSet(plSel.id, { who: same ? null : next });
+  else { plSel.who = same ? null : next; renderPlanner(); }
+}
+async function plAddGuest() {
+  if (!plSel) return;
+  const ps = people(), nid = 'g' + Date.now().toString(36), cur = plWho();
+  const ok = await put('people', nid, { name: 'Guest ' + (ps.filter(q => !q.on).length + 1), on: false, allergens: [], allergyFoods: [], diets: [], dislikes: [], soft: [], order: ps.reduce((m, q) => Math.max(m, q.order), 0) + 1 });
+  if (!ok) return;
+  if (plSel.kind === 'meal') await weekSet(plSel.id, { who: cur.concat(nid) });
+  else { plSel.who = cur.concat(nid); renderPlanner(); }
+  const nm = $(`#plPanel .person[data-pid="${nid}"] .pname`);
+  if (nm) { nm.focus(); nm.select(); }
+}
+function plFill() {
+  const c = plCfg(), days = plDays(), cookDays = days.filter(d => c.cook.includes(MP.dayDate(d).getDay()));
+  if (!cookDays.length) return plSay('Pick at least one cook day first.');
+  const eaters = people().filter(q => q.on);
+  if (!eaters.length) return plSay('Mark who’s eating this week first.');
+  const already = {};
+  for (const x of weekList()) if (x.day) already[x.day] = (already[x.day] || 0) + 1;
+  const picks = MP.planWeek({ recipes: ALL, dict: D, prefs: prefs(), marks: marks(), eaters, cookDays, perDay: c.per, mealsPerDay: c.meals, end: MP.addDays(days[0], c.days),
+    taken: new Set(Object.keys(S.week)), already, filter: plFilter() });
+  if (!picks.length) return plSay(cookDays.every(d => (already[d] || 0) >= c.per) ? 'Those cook days already have dishes. Clear them to start over.' : 'Nothing fits everyone with the current filters. Loosen a filter on the main page and try again.');
+  plSel = null;
+  picks.forEach((pk, i) => put('week', pk.id, { m: pk.m, at: Date.now() + i, day: pk.day }));
+  plSay(`Added ${picks.length} ${picks.length === 1 ? 'dish' : 'dishes'}. Tap one to change it or add guests.`);
+}
+function plClear() {
+  const days = new Set(plDays());
+  plSel = null;
+  for (const x of weekList()) if (x.day && days.has(x.day)) put('week', x.id, null);
+  plSay('Cleared.');
+}
+function scrollPanel() { const box = $('#plPanel'); if (!box.hidden) box.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' }); }
+
 /* ---------- the notice: acknowledged once per browser; bump NOTICE_V when the wording changes ---------- */
 const NOTICE_V = 1;
 const noticeOk = () => ls.get('mp.notice') === NOTICE_V;
@@ -1447,6 +1904,8 @@ $('#notice').addEventListener('cancel', e => { if (!noticeOk()) e.preventDefault
     R = rec.concat(Array.isArray(mdb) ? mdb : []);
     fillStatic();
     renderAll();
+    settingsFromHash();
+    if (location.hash === '#planner') openPlanner(false);
   } catch (e) {
     $('#lead').textContent = 'Hmm.';
     $('#dish').textContent = 'The recipe box didn’t load.';

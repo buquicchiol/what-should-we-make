@@ -52,6 +52,55 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[h
 .pool{margin:18px 0 0;font-size:15px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
 #note{font-size:15px;font-weight:600;margin:6px 0 0}
 .disc{font-size:14px;margin:10px 0 0;opacity:.85}
+.ihead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.unitsw{display:inline-flex;gap:6px}
+.unitsw .chip.sm{min-height:34px}
+.when{display:block;font-size:13px;font-weight:800;margin:2px 0}
+.whead .btn{margin-left:auto}
+.sync{margin-top:26px;padding-top:18px;border-top:1.5px solid var(--line)}
+.sync h3{font-size:20px;margin:0 0 4px}
+.sync textarea{width:100%;min-height:84px;padding:10px 12px;margin:10px 0 8px;font-family:inherit}
+.syncbox{margin:12px 0;padding:14px 16px;border-radius:14px;background:var(--card);border:1.5px solid var(--line)}
+body.planning > :not(#planner):not(dialog):not(script){display:none!important}
+.planner{padding:24px 0 64px}
+.plback{margin-bottom:12px}
+.planner h2{font-size:clamp(40px,8vw,76px);line-height:.95;margin:0 0 12px}
+.plctl{display:flex;flex-wrap:wrap;gap:14px 28px;margin:16px 0 6px;align-items:flex-start}
+.plctl label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:800}
+.plctl .lab{margin:0 0 6px}
+.plctl .chip.sm{min-height:38px}
+.plcal{margin:16px 0 6px;display:flex;flex-direction:column;gap:14px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.pday{grid-row:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:54px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);line-height:1.1;padding:4px 0;color:inherit}
+.pday b{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em}
+.pday span{font-size:20px;font-weight:800}
+.pday.today{border-color:var(--ink)}
+.pday.gap{border-style:dashed;background:transparent}
+.pday.sel{outline:3px solid var(--chili);outline-offset:1px}
+.pbar{display:flex;align-items:center;gap:4px;min-width:0;height:30px;align-self:center;border-radius:8px;border:0;padding:0 8px;font-size:13px;font-weight:700;line-height:1.1;color:var(--ink);background:rgb(var(--c) / .24);text-align:left;overflow:hidden}
+.pbar.starts{background:linear-gradient(90deg,rgb(var(--c)) 0 calc(100% / var(--span)),rgb(var(--c) / .24) 0);padding-left:calc(100% / var(--span) + 6px)}
+.pbar.one{background:rgb(var(--c));color:#fff;padding-left:8px}
+.pbar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.pbar i{font-style:normal;flex:none;font-size:12px}
+.pbar.bad{outline:2px dashed var(--chili);outline-offset:-2px}
+.pbar.sel{box-shadow:0 0 0 3px var(--ink)}
+.plkey{margin:6px 0 0}
+.plkey .k{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin:0 5px 0 12px}
+.plkey .k:first-child{margin-left:0}
+.plkey .k.cook{background:rgb(201 50 22)}
+.plkey .k.fridge{background:rgb(201 50 22 / .24)}
+.plkey .k.gap{border:1.5px dashed var(--mute)}
+.plpanel{margin:16px 0;padding:18px;border-radius:18px;background:var(--card);border:1.5px solid var(--line)}
+.plpanel h3{font-size:26px;line-height:1.05;margin:0 0 6px}
+.plpanel .lab{margin:14px 0 6px}
+.plrow{display:flex;flex-wrap:wrap;gap:14px;margin:14px 0}
+.plrow label{display:flex;flex-direction:column;gap:6px;font-weight:800;font-size:14px}
+.plrow select{min-height:44px;font-size:16px;border:1.5px solid var(--line);border-radius:12px;padding:0 10px;background:var(--bg);color:inherit}
+.plopts{list-style:none;padding:0;margin:10px 0}
+.plopts li{display:flex;flex-direction:column;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+.plopts .nm{font-weight:800;text-align:left}
+.okline{font-weight:700}
+.plguests .person{margin-top:12px;background:var(--bg)}
 #notice{max-width:560px;width:calc(100% - 32px);border:0;border-radius:20px;padding:24px 24px 20px;background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
 #notice::backdrop{background:rgba(20,17,12,.65)}
 #notice h2{font-size:30px;line-height:1.05;margin:0 0 10px}
@@ -80,7 +129,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[h
       <button class="btn" id="fav" type="button" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.4-4.5-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.1 4.3 2.4.7-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.4 16.5 12 21 12 21z"/></svg><span>Love it</span></button>
       <button class="link" id="ban" type="button">Never again</button>
     </div>
-    <div class="pool"><span id="pool"></span><button class="link" id="invent" type="button" hidden>Ask Claude to invent one</button><button class="link" id="stop" type="button" hidden>Stop</button></div>
+    <div class="pool"><span id="pool"></span><button class="link" id="toPlanner2" type="button">Build my whole week</button><button class="link" id="invent" type="button" hidden>Ask Claude to invent one</button><button class="link" id="stop" type="button" hidden>Stop</button></div>
     <p id="note" role="status"></p>
     <p class="disc">Planning aid, not medical advice: tags can be wrong, so read labels. <button class="link" type="button" id="noticeLink">Read the notice</button></p>
   </section>
@@ -116,7 +165,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[h
 </style>
 <section class="rec" id="rec" hidden>
   <div class="wrap rgrid">
-    <div><h3>Ingredients</h3><p class="muted small" id="rserv"></p><ul class="ings" id="rings"></ul></div>
+    <div><div class="ihead"><h3>Ingredients</h3><span class="uslot"></span></div><p class="muted small" id="rserv"></p><ul class="ings" id="rings"></ul></div>
     <div><h3>Method</h3><ol class="steps" id="rsteps"></ol><p id="rtip"></p><p class="muted small" id="rstore"></p></div>
   </div>
 </section>
@@ -168,6 +217,15 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[h
         <p class="muted small" id="store"></p>
         <div class="people" id="people"></div>
         <button class="btn" id="addp" type="button">Add a person</button>
+        <div class="sync" id="sync">
+          <h3>Use these settings on another device</h3>
+          <p class="muted small">Copies who's eating with their allergies, diets and dislikes, your swap picks, loved and never-again dishes, units, and recipes you added. Open the link or paste the code on the other phone or computer.</p>
+          <label class="agree small"><input type="checkbox" id="syncRecipes" checked> Include recipes I added</label>
+          <div class="chips"><button class="btn" id="syncLink" type="button">Copy link</button><button class="btn" id="syncCode" type="button">Copy code</button><button class="link" id="syncPaste" type="button">Paste a code</button></div>
+          <form id="syncForm" hidden><textarea id="syncText" class="field" placeholder="Paste a settings code or link" aria-label="Settings code"></textarea><button class="btn" type="submit">Load settings</button></form>
+          <div class="syncbox" id="syncConfirm" hidden></div>
+          <p class="hint muted" id="syncNote" role="status"></p>
+        </div>
       </div>
       <datalist id="ingList"></datalist>
     </div>
@@ -211,10 +269,10 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[h
 #copybox{width:100%;min-height:160px;margin-top:10px;font-size:14px}
 </style>
 <section class="sec wrap rule" id="week">
-  <div class="whead"><h2>This week's prep</h2><p class="muted" id="wsum"></p></div>
+  <div class="whead"><h2>This week's prep</h2><p class="muted" id="wsum"></p><button class="btn hot" id="toPlanner" type="button">Build my whole week</button></div>
   <ol class="wk" id="wk"></ol>
   <div id="plan"></div>
-  <div class="ghead"><h3>Grocery list</h3><div class="chips"><button class="btn" id="copy" type="button">Copy list</button><button class="link" id="unchk" type="button">Uncheck all</button></div></div>
+  <div class="ghead"><h3>Grocery list</h3><div class="chips"><span class="uslot"></span><button class="btn" id="copy" type="button">Copy list</button><button class="link" id="unchk" type="button">Uncheck all</button></div></div>
   <div class="groc" id="groc"></div>
   <textarea id="copybox" class="field" readonly hidden aria-label="Grocery list text"></textarea>
 </section>
@@ -284,6 +342,28 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[h
 .foot h2{color:var(--ink);font-size:30px;margin-bottom:10px}
 .foot p{max-width:74ch;margin:0 0 10px}.foot a{color:inherit}
 </style>
+<section id="planner" class="planner" hidden aria-labelledby="plH">
+  <div class="wrap">
+    <button class="link plback" id="plBack" type="button">← Back to What should we make?</button>
+    <h2 id="plH" tabindex="-1">Build my whole week</h2>
+    <p class="lede">Pick the days you cook. Each dish is shaded from the day you cook it through its last day in the fridge, and ❄ means extras can go in the freezer on cook day. Tap a day to add a dish there, or tap a dish to change who's eating it, add guests with allergies, or swap it out.</p>
+    <p class="muted small" id="plFor"></p>
+    <div class="plctl">
+      <label>Starting<input type="date" id="plStart" class="field"></label>
+      <div><p class="lab">Length</p><div class="chips" id="plLen"></div></div>
+      <div><p class="lab">I cook on</p><div class="chips" id="plCook"></div></div>
+      <div><p class="lab">Dishes each cook day</p><div class="chips" id="plPer"></div></div>
+      <div><p class="lab">Meals a day from them</p><div class="chips" id="plMeals"></div></div>
+    </div>
+    <div class="acts"><button class="btn hot" id="plFill" type="button">Fill it in for me</button><button class="link" id="plClear" type="button">Clear these days</button></div>
+    <p id="plNote" class="hint" role="status"></p>
+    <div id="plCal" class="plcal"></div>
+    <p class="muted small plkey"><span class="k cook"></span>cook day <span class="k fridge"></span>in the fridge <span class="k gap"></span>nothing planned</p>
+    <p id="plSum"></p>
+    <div id="plPanel" class="plpanel" hidden aria-live="polite"></div>
+    <p><button class="btn" id="plGroc" type="button">See the grocery list</button></p>
+  </div>
+</section>
 <footer class="wrap foot">
   <h2>How the filter decides</h2>
   <p>Every ingredient in every recipe is tagged for the nine major US allergens plus coconut, and for meat, alcohol, mushrooms, nightshades and onion or garlic. A dish is hidden when a required ingredient hits anyone's allergy, diet or dislike and there's no swap that clears everyone. Optional garnishes are dropped instead.</p>
