@@ -170,6 +170,8 @@ const MP = (() => {
   /* The core decision. A hit with a safe swap is swapped; otherwise optional items are dropped and required ones block the dish. */
   function check(r, ex, dict, prefs) {
     const res = { ok: true, block: [], swap: [], skip: [] };
+    // a drink's alcohol isn't swapped out (mulled wine made with water is not a drink); it's skipped if optional, else the drink is out
+    const isDrink = mealOf(r) === 'drink';
     if (ex.spicy.length && r.h >= 2) { res.ok = false; res.block.push({ spicy: true, by: ex.spicy.map(who => ({ who, kind: 'dislike' })) }); }
     for (const ing of r.i) {
       const def = ing.d || dict[ing.n];
@@ -177,7 +179,7 @@ const MP = (() => {
       if (ex.spicy.length && ing.o && (def.t || []).includes('hot')) { res.skip.push({ ing, why: [{ tag: 'hot', by: ex.spicy.map(who => ({ who, kind: 'dislike' })) }] }); continue; }
       const c = conflicts(def, ex);
       if (!c.length) continue;
-      const alt = orderSwaps(def, prefs).map(n => dict[n]).find(s => s && !conflicts(s, ex).length);
+      const alt = isDrink && isBooze(def) && c.some(x => x.tag === 'alcohol') ? null : orderSwaps(def, prefs).map(n => dict[n]).find(s => s && !conflicts(s, ex).length);
       if (alt) res.swap.push({ ing, to: alt, why: c });
       else if (ing.o) res.skip.push({ ing, why: c });
       else { res.ok = false; res.block.push({ ing, why: c }); }
@@ -199,15 +201,26 @@ const MP = (() => {
   }
 
   /* Pool filter for the non-safety preferences. */
-  const MEALS = ['main', 'breakfast', 'snack', 'dessert'];
+  const MEALS = ['main', 'breakfast', 'snack', 'dessert', 'drink'];
+  // a drink counts as one if a required ingredient carries alcohol (optional splashes don't)
+  // drinkable alcohol (spirits, wine, beer, bitters), not extracts used by the teaspoon
+  const isBooze = d => !!d && (d.t || []).includes('alcohol') && !/extract|vanilla bean paste/.test(d.n);
+  // 2 = the drink needs alcohol, 1 = alcohol is optional, 0 = none
+  const alcLevel = (r, dict) => { let lv = 0; for (const x of r.i) if (isBooze(x.d || dict[x.n])) { if (!x.o) return 2; lv = 1; } return lv; };
+  const hasAlcohol = (r, dict) => alcLevel(r, dict) === 2;
   const mealOf = r => MEALS.find(k => k !== 'main' && (r.g || []).includes(k)) || 'main';
   const sourceOf = r => r.x === 'mealdb' ? 'mealdb' : r.x === 'import' || r.x === 'invent' ? 'mine' : r.x === 'house' ? 'house' : 'ours';
   function inPool(r, f, marks) {
     if (marks[r.id] === -1) return false;
     if (f.meal && f.meal !== 'any' && mealOf(r) !== f.meal) return false;
+    // "Anything" means any food; drinks have their own choice
+    if ((!f.meal || f.meal === 'any') && mealOf(r) === 'drink') return false;
+    // r.al is alcLevel: a drink where alcohol is optional counts as both
+    if (f.meal === 'drink' && f.alc === 'yes' && !(r.al >= 1)) return false;
+    if (f.meal === 'drink' && f.alc === 'no' && r.al === 2) return false;
     if (f.src && f.src !== 'all' && sourceOf(r) !== f.src) return false;
     if (f.time && r.t > f.time) return false;
-    if (f.protein && r.p !== f.protein) return false;
+    if (f.protein && f.meal !== 'drink' && r.p !== f.protein) return false;
     if (f.cuisine && r.c !== f.cuisine) return false;
     if (f.freeze && !r.z) return false;
     if (f.cold && !(r.g || []).includes('cold')) return false;
@@ -228,7 +241,7 @@ const MP = (() => {
     const g = hit[0] === 1 ? '' : hit[1];
     return w ? w + g : (g || '0');
   }
-  const UPL = { cup: 'cups', clove: 'cloves', bunch: 'bunches', inch: 'inches', stalk: 'stalks', head: 'heads', pint: 'pints', block: 'blocks', slice: 'slices', can: 'cans', jar: 'jars', pinch: 'pinches', quart: 'quarts', package: 'packages', piece: 'pieces', sprig: 'sprigs' };
+  const UPL = { cup: 'cups', clove: 'cloves', bunch: 'bunches', inch: 'inches', stalk: 'stalks', head: 'heads', pint: 'pints', block: 'blocks', slice: 'slices', can: 'cans', jar: 'jars', pinch: 'pinches', dash: 'dashes', quart: 'quarts', package: 'packages', piece: 'pieces', sprig: 'sprigs' };
   function unitFmt(u, q) {
     if (!u) return '';
     if (q == null || q <= 1) return u;
@@ -276,6 +289,7 @@ const MP = (() => {
         // role variants ("egg, for binding", "butter, for baking") are bought as the plain item
         const def = (raw.buy && dict[raw.buy]) || raw;
         const name = def.n;
+        if (/^(water|cold water|hot water|boiling water|warm water|ice|ice cubes|crushed ice)$/.test(name)) continue; // nothing to buy
         let e = map.get(name);
         if (!e) map.set(name, e = { name, aisle: AISLES.includes(def.a) ? def.a : 'pantry', def, units: new Map(), opt: true, from: [] });
         if (!x.ing.o) e.opt = false;
@@ -289,6 +303,7 @@ const MP = (() => {
   /* Units. Spoons stay spoons in both systems (metric kitchens use 5 and 15 ml spoons); cans and jars are package sizes. */
   const VOL_ML = { tsp: 4.92892, tbsp: 14.7868, cup: 236.588, 'fl oz': 29.5735, pint: 473.176, quart: 946.353, ml: 1, l: 1000 };
   const WT_G = { g: 1, kg: 1000, oz: 28.3495, lb: 453.592 };
+  const LEN_CM = { inch: 2.54, cm: 1 }; // ginger and lemongrass are often measured by length
   const near = (x, step) => Math.max(step, Math.round(x / step) * step);
   function spoons(ml) {
     const tsp = ml / VOL_ML.tsp;
@@ -314,6 +329,12 @@ const MP = (() => {
       if ((sys === 'us') === (k === 'oz' || k === 'lb')) return { q, u: k };
       return wtIn(q * WT_G[k], sys);
     }
+    if (LEN_CM[k]) {
+      if ((sys === 'us') === (k === 'inch')) return { q, u: k };
+      return sys === 'metric' ? { q: near(q * 2.54, 0.5), u: 'cm' } : { q: near(q / 2.54, 0.25), u: 'inch' };
+    }
+    // a bar measure in fluid ounces reads as milliliters, not tablespoons
+    if (k === 'fl oz' && sys === 'metric') return { q: near(q * VOL_ML['fl oz'], 5), u: 'ml' };
     if (VOL_ML[k] && k !== 'tsp' && k !== 'tbsp') {
       if ((sys === 'us') === (k !== 'ml' && k !== 'l')) return { q, u: k };
       return volIn(q * VOL_ML[k], sys);
@@ -323,10 +344,11 @@ const MP = (() => {
   /* A grocery line. With a system, every volume merges into one amount and every weight into another. */
   function groceryQty(e, sys) {
     const parts = [];
-    let ml = 0, g = 0, hasV = false, hasW = false;
+    let ml = 0, g = 0, cm = 0, hasV = false, hasW = false, hasL = false;
     for (const [u, q] of e.units) {
       if (q == null) continue;
       const k = unitNorm(u);
+      if (sys && LEN_CM[k]) { cm += q * LEN_CM[k]; hasL = true; continue; }
       if (sys && VOL_ML[k]) { ml += q * VOL_ML[k]; hasV = true; continue; }
       if (sys && WT_G[k]) { g += q * WT_G[k]; hasW = true; continue; }
       parts.push(!u && e.def.per ? perText(e.def, q) : u ? amount(q, u) : fq(q));
@@ -334,6 +356,7 @@ const MP = (() => {
     const out = [];
     if (hasW) { const w = wtIn(g, sys); out.push(amount(w.q, w.u)); }
     if (hasV) { const v = volIn(ml, sys); out.push(amount(v.q, v.u)); }
+    if (hasL) out.push(sys === 'metric' ? amount(near(cm, 0.5), 'cm') : amount(near(cm / 2.54, 0.25), 'inch'));
     return out.concat(parts).join(' + ');
   }
   /* Oven and doneness temperatures get the other scale in parentheses, unless the step already gives both.
@@ -485,6 +508,7 @@ const MP = (() => {
     clove: 'clove', cloves: 'clove', can: 'can', cans: 'can', jar: 'jar', jars: 'jar', bunch: 'bunch', bunches: 'bunch',
     head: 'head', heads: 'head', stalk: 'stalk', stalks: 'stalk', pinch: 'pinch', pinches: 'pinch', slice: 'slice', slices: 'slice',
     package: 'package', packages: 'package', pkg: 'package', inch: 'inch', inches: 'inch', piece: 'piece', pieces: 'piece',
+    cm: 'cm', centimeter: 'cm', centimeters: 'cm', centimetre: 'cm', centimetres: 'cm', dash: 'dash', dashes: 'dash',
     sprig: 'sprig', sprigs: 'sprig', pint: 'pint', pints: 'pint', quart: 'quart', quarts: 'quart', g: 'g', gram: 'g', grams: 'g',
     kg: 'kg', ml: 'ml', l: 'l', liter: 'l', liters: 'l', litre: 'l', litres: 'l', block: 'block', blocks: 'block',
     tblsp: 'tbsp', tblsps: 'tbsp', tbls: 'tbsp', millilitre: 'ml', millilitres: 'ml', milliliter: 'ml', milliliters: 'ml',
@@ -703,7 +727,8 @@ const MP = (() => {
       id: (kind === 'import' ? 'w-' : 'x-') + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       x: kind, n: String(o.name || 'Untitled recipe').trim().slice(0, 90), c: String(o.cuisine || '').trim().slice(0, 30) || 'Anything',
       p: protein, t: clampInt(o.minutes, 5, 720, 45), s: clampInt(o.servings, 1, 24, 4),
-      f: protein === 'fish' || protein === 'shrimp' ? 3 : 4, z: o.freezes === true ? 1 : 0, h: [0, 1, 2].includes(o.heat) ? o.heat : 1,
+      // a drink says how long it keeps (0 = made fresh to serve); food keeps 3 days for fish, else 4
+      f: o.meal === 'drink' ? clampInt(o.keepsDays, 0, 7, 0) : protein === 'fish' || protein === 'shrimp' ? 3 : 4, z: o.freezes === true ? 1 : 0, h: [0, 1, 2].includes(o.heat) ? o.heat : 1,
       g: MEALS.includes(o.meal) && o.meal !== 'main' ? [o.meal] : o.breakfast === true ? ['breakfast'] : [], i: ings,
       st: (Array.isArray(o.steps) ? o.steps : []).slice(0, 14).map(s => String(s).trim().slice(0, 500)).filter(Boolean),
       tip: String(o.storage || '').trim().slice(0, 300),
@@ -734,7 +759,7 @@ const MP = (() => {
     if (!i.length) return null;
     const r = {
       id, x: v.x === 'import' ? 'import' : 'invent', n: v.n.slice(0, 90), c: String(v.c || 'Anything').slice(0, 30),
-      p: PROTEINS.includes(v.p) ? v.p : 'veggie', t: clampInt(v.t, 5, 720, 45), s: clampInt(v.s, 1, 24, 4), f: v.f === 3 ? 3 : 4,
+      p: PROTEINS.includes(v.p) ? v.p : 'veggie', t: clampInt(v.t, 5, 720, 45), s: clampInt(v.s, 1, 24, 4), f: clampInt(v.f, 0, 7, 4),
       z: v.z ? 1 : 0, h: [0, 1, 2].includes(v.h) ? v.h : 1, g: Array.isArray(v.g) ? MEALS.filter(k => k !== 'main' && v.g.includes(k)).slice(0, 1) : [],
       i, st: Array.isArray(v.st) ? v.st.slice(0, 14).map(s => String(s).slice(0, 500)) : [], tip: String(v.tip || '').slice(0, 300),
     };
@@ -746,7 +771,7 @@ const MP = (() => {
   const api = {
     ALLERGENS, AKEYS, DIETS, GROUPS, TAG_LABEL, ALL_TAGS, PROTEINS, AISLES,
     ROLE_ITEMS, ROLE_LABEL, MEALS, roleFamily, recipeSignals, ruleRole, mealOf, sourceOf,
-    norm, fold, singular, allergyKeys, aliasOf, termHits, hidHit, softNotes, hiddenIn, exclusions, conflicts, check, resolve, whyText, inPool, orderSwaps, swapOptions, perText,
+    norm, fold, singular, allergyKeys, aliasOf, hasAlcohol, alcLevel, isBooze, termHits, hidHit, softNotes, hiddenIn, exclusions, conflicts, check, resolve, whyText, inPool, orderSwaps, swapOptions, perText,
     fq, unitFmt, nameFmt, oneOf, amount, plural, grocery, groceryQty, convertQty, volIn, wtIn, tempNote,
     isoDay, dayDate, addDays, daysBetween, isDay, planWeek, scanTags, lookup, unitNorm, parseQ, parseLines,
     buildIngredient, buildRecipe, sanitizeCustom, parseLine, fromLD, clean, guessProtein,
@@ -771,7 +796,8 @@ const unitSw = () => `<span class="unitsw" role="group" aria-label="Units">${[['
 let D = {}, R = [], ALL = [], byId = new Map();
 const S = { people: {}, week: {}, marks: {}, custom: {}, settings: {} };
 let mode = 'start', ready = false, readOnly = false, db = null, sampleFn = null, busy = null;
-const F = Object.assign({ meal: 'main', src: 'all', time: 0, protein: '', cuisine: '', freeze: false, cold: false, fav: false }, ls.get('mp.f') || {});
+const F = Object.assign({ meal: 'main', src: 'all', time: 0, protein: '', cuisine: '', freeze: false, cold: false, fav: false, alc: '' }, ls.get('mp.f') || {});
+if (!['', 'yes', 'no'].includes(F.alc)) F.alc = '';
 const got = ls.get('mp.got') || {};
 let bag = [], bi = -1, cur = null, temp = null, showRec = false, lastSig = '', draft = null, draftHow = '';
 let foldPref = ls.get('mp.pc'), foldDefault = null;
@@ -800,6 +826,7 @@ function rebuild() {
   const builtIn = new Set(R.map(r => r.id));
   const custom = Object.entries(S.custom).filter(([id]) => !builtIn.has(id)).map(([id, v]) => MP.sanitizeCustom(v, id)).filter(Boolean);
   ALL = R.concat(custom);
+  for (const r of ALL) r.al = MP.mealOf(r) === 'drink' ? MP.alcLevel(r, D) : 0;
   byId = new Map(ALL.map(r => [r.id, r]));
 }
 const pool = () => { const ex = EX(), mk = marks(); return ALL.filter(r => MP.inPool(r, F, mk) && MP.check(r, ex, D, prefs()).ok); };
@@ -894,7 +921,14 @@ function renderModelBits() {
 }
 
 /* ---------- rendering ---------- */
-const metaLine = r => [r.c, (r.te ? 'about ' : '') + r.t + ' min', (r.se ? 'serves about ' : 'serves ') + r.s, 'fridge ' + r.f + ' days', r.z ? 'freezes' : 'fridge only', ['', 'a little heat', 'spicy'][r.h]].filter(Boolean).join(' · ');
+const isDrink = r => MP.mealOf(r) === 'drink';
+// food keeps 3 or 4 days; a drink is made fresh or keeps up to a week
+const fridgeText = r => isDrink(r) ? (r.f ? `keeps ${r.f} ${r.f === 1 ? 'day' : 'days'}` : 'make it fresh') : 'fridge ' + r.f + ' days';
+const alcText = r => r.al === 2 ? 'with alcohol' : r.al === 1 ? 'alcohol optional' : 'no alcohol';
+const freezeText = r => r.z ? 'freezes' : isDrink(r) ? '' : 'fridge only';
+// words a search should find a drink by, besides its name
+const kindWords = r => isDrink(r) ? 'drink drinks beverage beverages ' + (r.al ? 'cocktail cocktails alcohol' : 'mocktail') : '';
+const metaLine = r => [r.c, (r.te ? 'about ' : '') + r.t + ' min', (r.se ? 'serves about ' : 'serves ') + r.s, fridgeText(r), freezeText(r), isDrink(r) ? alcText(r) : '', ['', 'a little heat', 'spicy'][r.h]].filter(Boolean).join(' · ');
 const nameOf = x => (x.ing.d ? x.ing.d.n : x.ing.n);
 function adjText(ck) { return ck.swap.map(s => { const base = (s.ing.d ? s.ing.d.n : s.ing.n).split(',')[0], to = s.to.n; return to.startsWith(base + ', ') ? base + ' (' + to.slice(base.length + 2) + ')' : to + ' for ' + base; }).concat(ck.skip.map(s => 'no ' + s.ing.n)).join(', '); }
 function blockText(ck) { return ck.block.map(b => b.spicy ? MP.whyText(b) : b.unknown ? b.ing.n + ' (unknown)' : b.ing.n + ': ' + b.why.map(MP.whyText).join('; ')).join(' · '); }
@@ -915,7 +949,7 @@ function renderPick() {
   if (!r) {
     $('#lead').textContent = 'Well.';
     $('#dish').textContent = 'Nothing fits.';
-    $('#meta').textContent = 'Every dish hits someone’s allergy, diet or dislike, or one of the filters. Loosen a filter' + (sampleFn ? ', or ask Claude to invent one.' : '.');
+    $('#meta').textContent = `Every ${F.meal === 'drink' ? 'drink' : 'dish'} hits someone’s allergy, diet or dislike, or one of the filters. Loosen a filter` + (sampleFn ? ', or ask Claude to invent one.' : '.');
     $('#adj').textContent = ''; $('#src').hidden = true;
   } else {
     const ck = MP.check(r, ex, D, prefs());
@@ -938,7 +972,8 @@ function renderPick() {
   }
   const names = people().filter(p => p.on).map(p => p.name || 'someone');
   const n = bag.length;
-  $('#pool').textContent = ALL.length ? `${n} of ${ALL.length} dishes fit ${names.length ? listNames(names) : 'the filters'}.` : '';
+  const drinks = F.meal === 'drink', total = ALL.filter(r => isDrink(r) === drinks).length;
+  $('#pool').textContent = ALL.length ? `${n} of ${total} ${drinks ? 'drinks' : 'dishes'} fit ${names.length ? listNames(names) : 'the filters'}.` : '';
   $('#invent').hidden = !sampleFn || !!busy;
 }
 const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
@@ -971,7 +1006,8 @@ function renderRec() {
   $('#rings').innerHTML = MP.resolve(r, ex, D, ck).map(x => ingLine(x, blocked, ex)).join('');
   $('#rsteps').innerHTML = r.st.length ? r.st.map(s => `<li>${esc(MP.tempNote(s, units()))}</li>`).join('') : `<li>The method is on ${safeUrl(r.src) ? `<a href="${esc(safeUrl(r.src))}" rel="noopener">the original page</a>` : 'the original page'}.</li>`;
   $('#rtip').textContent = r.tip || '';
-  $('#rstore').textContent = `Fridge: eat within ${r.f} days of cooking. ${r.z ? 'Freezer: freezes well, best within 2–3 months.' : 'Freezer: doesn’t freeze well.'}`;
+  $('#rstore').textContent = isDrink(r) ? (r.f ? `Fridge: keeps ${r.f} ${r.f === 1 ? 'day' : 'days'}.` : 'Best made fresh, right before serving.') + (r.z ? ' Freezer: freezes well, best within 2–3 months.' : '')
+    : `Fridge: eat within ${r.f} days of cooking. ${r.z ? 'Freezer: freezes well, best within 2–3 months.' : 'Freezer: doesn’t freeze well.'}`;
 }
 
 function personShell() {
@@ -1058,14 +1094,18 @@ function renderWeek() {
   $('#wsum').textContent = wl.length ? `${wl.length} ${wl.length === 1 ? 'dish' : 'dishes'} · ${servings} servings` : '';
   wk.innerHTML = wl.length ? wl.map(x => {
     const ck = MP.check(x.r, exFor(x), D, prefs()), eat = x.who ? peopleFor(x) : null;
-    return `<li><div><button class="nm" type="button" data-act="pick" data-id="${esc(x.id)}">${esc(x.r.n)}${credSup(x.r, false)}</button>${x.day ? `<span class="when">Cook ${esc(fmtDay(x.day))}${eat ? ' · for ' + esc(listNames(eat.map(p => p.name || 'someone'))) : ''}</span>` : ''}<small>${esc([x.r.c, x.r.t + ' min', 'fridge ' + x.r.f + ' days', x.r.z ? 'freezes' : 'fridge only'].join(' · '))}</small>${ck.ok ? '' : `<p class="warn">Doesn’t fit the table anymore: ${esc(blockText(ck))}</p>`}</div>
+    return `<li><div><button class="nm" type="button" data-act="pick" data-id="${esc(x.id)}">${esc(x.r.n)}${credSup(x.r, false)}</button>${x.day ? `<span class="when">${isDrink(x.r) ? 'Make' : 'Cook'} ${esc(fmtDay(x.day))}${eat ? ' · for ' + esc(listNames(eat.map(p => p.name || 'someone'))) : ''}</span>` : ''}<small>${esc([x.r.c, x.r.t + ' min', fridgeText(x.r), freezeText(x.r), isDrink(x.r) ? alcText(x.r) : ''].filter(Boolean).join(' · '))}</small>${ck.ok ? '' : `<p class="warn">Doesn’t fit the table anymore: ${esc(blockText(ck))}</p>`}</div>
 <select data-act="mult" data-id="${esc(x.id)}" aria-label="Batch size for ${esc(x.r.n)}">${[1, 1.5, 2].map(v => `<option value="${v}"${v === x.m ? ' selected' : ''}>×${v} (${x.r.s * v} servings)</option>`).join('')}</select>
 <button class="link" type="button" data-act="unweek" data-id="${esc(x.id)}">Remove</button></li>`;
   }).join('') : '<li class="empty">Nothing yet. Hit “We’ll make it” on a dish you like, or add one from the full list below.</li>';
   const plan = $('#plan');
   if (!wl.length) { plan.innerHTML = ''; } else {
-    const sea = wl.filter(x => x.r.f === 3).map(x => x.r.n), frz = wl.filter(x => x.r.z).map(x => x.r.n), nof = wl.filter(x => !x.r.z).map(x => x.r.n);
-    plan.innerHTML = `<div class="plan"><p><b>If you cook today:</b> eat fridge portions by ${esc(dayName(4))}${sea.length ? ` (${esc(listNames(sea))}: by ${esc(dayName(3))})` : ''}. Freeze whatever you won’t get to by then on cook day.</p>${frz.length ? `<p>Freeze-friendly: ${esc(listNames(frz))}.</p>` : ''}${nof.length ? `<p>Eat these first, they don’t freeze well: ${esc(listNames(nof))}.</p>` : ''}</div>`;
+    // most food keeps 4 days; name the ones that don't (fish at 3, drinks from fresh-only to a week)
+    const off = {};
+    for (const x of wl) if (x.r.f !== 4) (off[x.r.f] = off[x.r.f] || []).push(x.r.n);
+    const offTxt = Object.keys(off).map(Number).sort((a, b) => a - b).map(f => `${listNames(off[f])}: ${f === 0 ? 'make it fresh' : f >= 7 ? 'within a week' : 'by ' + dayName(f)}`).join('; ');
+    const frz = wl.filter(x => x.r.z).map(x => x.r.n), nof = wl.filter(x => !x.r.z && !isDrink(x.r)).map(x => x.r.n);
+    plan.innerHTML = `<div class="plan"><p><b>If you cook today:</b> eat fridge portions by ${esc(dayName(4))}${offTxt ? ` (${esc(offTxt)})` : ''}. Freeze whatever you won’t get to by then on cook day.</p>${frz.length ? `<p>Freeze-friendly: ${esc(listNames(frz))}.</p>` : ''}${nof.length ? `<p>Eat these first, they don’t freeze well: ${esc(listNames(nof))}.</p>` : ''}</div>`;
   }
   renderGroc(wl, ex);
 }
@@ -1096,12 +1136,12 @@ function renderList() {
   const q = MP.fold($('#q').value), only = $('#onlyFit').getAttribute('aria-pressed') === 'true', ex = EX(), mk = marks();
   const rows = [];
   for (const r of ALL.slice().sort((a, b) => a.n.localeCompare(b.n))) {
-    if (q && !MP.fold([r.n, r.c, r.p, r.cr || '', ...r.i.map(x => x.n)].join(' ')).includes(q)) continue;
+    if (q && !MP.fold([r.n, r.c, isDrink(r) ? kindWords(r) : r.p, r.cr || '', ...r.i.map(x => x.n)].join(' ')).includes(q)) continue;
     const ck = MP.check(r, ex, D, prefs()), banned = mk[r.id] === -1;
     if (only && (!ck.ok || banned)) continue;
     const st = banned ? '<span class="st">Banished</span>' : !ck.ok ? `<span class="st no">${esc(blockText(ck))}</span>` : ck.swap.length ? '<span class="st">Fits, with swaps</span>' : '<span class="st ok">Fits</span>';
     const inW = !!S.week[r.id];
-    rows.push(`<li><div><button class="nm" type="button" data-act="pick" data-id="${esc(r.id)}">${esc(r.n)}${credSup(r, false)}</button><small>${esc([r.c, (r.te ? '~' : '') + r.t + ' min', r.p, MP.mealOf(r) === 'main' ? '' : MP.mealOf(r) === 'snack' ? 'snack or side' : MP.mealOf(r)].filter(Boolean).join(' · '))}</small>${st}</div>
+    rows.push(`<li><div><button class="nm" type="button" data-act="pick" data-id="${esc(r.id)}">${esc(r.n)}${credSup(r, false)}</button><small>${esc([r.c, (r.te ? '~' : '') + r.t + ' min', ...(isDrink(r) ? ['drink', alcText(r)] : [r.p, MP.mealOf(r) === 'main' ? '' : MP.mealOf(r) === 'snack' ? 'snack or side' : MP.mealOf(r)])].filter(Boolean).join(' · '))}</small>${st}</div>
 <div class="ra"><button class="chip" type="button" data-act="wk" data-id="${esc(r.id)}" aria-pressed="${inW}">${inW ? 'On the list' : 'Add to week'}</button>${banned ? `<button class="link" type="button" data-act="unban" data-id="${esc(r.id)}">Bring back</button>` : ''}${MP.sourceOf(r) === 'mine' ? `<button class="link" type="button" data-act="delc" data-id="${esc(r.id)}">Delete</button>` : ''}</div></li>`);
   }
   $('#list').innerHTML = rows.join('') || '<li class="empty">No dishes match.</li>';
@@ -1111,6 +1151,7 @@ function renderList() {
 function renderAll() {
   if (!R.length) return;
   for (const [id, k] of [['fFreeze', 'freeze'], ['fCold', 'cold'], ['fFav', 'fav']]) $('#' + id).setAttribute('aria-pressed', String(!!F[k]));
+  $('#fAlcL').hidden = F.meal !== 'drink'; $('#fProtL').hidden = F.meal === 'drink';
   rebuild();
   refreshPool();
   document.querySelectorAll('.uslot').forEach(el => { el.innerHTML = unitSw(); });
@@ -1175,22 +1216,22 @@ function inventPrompt() {
   const hidOk = [...ex.tags.keys()].filter(softOnly).map(t => MP.TAG_LABEL[t]).concat(ex.terms.filter(t => t.soft).map(t => t.term));
   const have = shuffle(ALL.map(r => r.n)).slice(0, 40);
   return [
-    'Invent one recipe for people who meal prep: it must keep 4 days in the fridge and reheat well, or be good cold. It serves 4.',
+    F.meal === 'drink' ? 'Invent one drink to make at home: a batch that keeps in the fridge, or one made fresh to serve. It serves 4.' : 'Invent one recipe for people who meal prep: it must keep 4 days in the fridge and reheat well, or be good cold. It serves 4.',
     al.length ? `Hard rule: it contains no ${al.join(', ')}, in any form, including oils, flours and sauces made from them. ${ALLERGY_RULES}` : '',
     other.length ? `It also contains no ${other.join(', ')}.` : '',
     ex.terms.some(t => !t.soft && t.kind !== 'allergy') ? `Don't use: ${ex.terms.filter(t => !t.soft && t.kind !== 'allergy').map(t => t.term).join(', ')}.` : '',
     hidOk.length ? `No ${hidOk.join(', ')} that you'd see or bite into; a little hidden in a sauce, broth or paste (fish sauce, Worcestershire, chicken broth) is fine.` : '',
     ex.spicy.length ? 'Not spicy.' : '',
     F.time ? `Total time ${F.time} minutes or less.` : '',
-    F.protein ? `Main protein: ${F.protein}.` : '',
+    F.protein && F.meal !== 'drink' ? `Main protein: ${F.protein}.` : '',
     F.cuisine ? `Cuisine: ${F.cuisine}.` : '',
-    F.meal === 'breakfast' ? 'It is a breakfast; set meal to breakfast.' : F.meal === 'snack' ? 'It is a snack or side that keeps well; set meal to snack.' : F.meal === 'dessert' ? 'It is a dessert that keeps 4 days in the fridge; set meal to dessert.' : 'It is a lunch or dinner; set meal to main.',
+    F.meal === 'drink' ? `It is a drink; set meal to drink, protein to veggie, and keepsDays to how many days it keeps in the fridge (0 if it's made fresh to serve). ${F.alc === 'yes' ? 'It contains alcohol.' : F.alc === 'no' ? 'It contains no alcohol at all, not even bitters or an extract.' : ''}` : F.meal === 'breakfast' ? 'It is a breakfast; set meal to breakfast.' : F.meal === 'snack' ? 'It is a snack or side that keeps well; set meal to snack.' : F.meal === 'dessert' ? 'It is a dessert that keeps 4 days in the fridge; set meal to dessert.' : 'It is a lunch or dinner; set meal to main.',
     F.freeze ? 'It must freeze well.' : '', F.cold ? 'It must be good eaten cold.' : '',
     'Make it clearly different from these, which we already have: ' + have.join('; ') + '.',
     'Reply with only JSON in this shape:',
-    '{"name":"","cuisine":"","protein":"chicken|turkey|beef|pork|lamb|fish|shrimp|tofu|beans|eggs|veggie","meal":"main|breakfast|snack|dessert","minutes":45,"servings":4,"freezes":true,"heat":0,"ingredients":[{"qty":1.5,"unit":"lb","item":"chicken thighs","note":"boneless","optional":false,"aisle":"produce|meat|seafood|dairy|bakery|pantry|frozen|spices|staples","contains":["dairy","egg","fish","shellfish","treenut","peanut","gluten","soy","sesame","coconut"],"role":""}],"steps":[""],"storage":""}',
+    '{"name":"","cuisine":"","protein":"chicken|turkey|beef|pork|lamb|fish|shrimp|tofu|beans|eggs|veggie","meal":"main|breakfast|snack|dessert|drink","keepsDays":4,"minutes":45,"servings":4,"freezes":true,"heat":0,"ingredients":[{"qty":1.5,"unit":"lb","item":"chicken thighs","note":"boneless","optional":false,"aisle":"produce|meat|seafood|dairy|bakery|pantry|frozen|spices|staples","contains":["dairy","egg","fish","shellfish","treenut","peanut","gluten","soy","sesame","coconut"],"role":""}],"steps":[""],"storage":""}',
     ROLE_RULES,
-    'US units. qty is a number or null. "contains" lists only the allergens that ingredient has (an empty array if none). heat: 0 none, 1 mild, 2 spicy. 4 to 7 steps, each one or two sentences with temperatures and times; cook meat and fish to USDA safe temperatures. storage: one sentence on storing and reheating.',
+    `US units. qty is a number or null. "contains" lists only the allergens that ingredient has (an empty array if none). heat: 0 none, 1 mild, 2 spicy. ${F.meal === 'drink' ? '2 to 4 steps' : '4 to 7 steps'}, each one or two sentences with temperatures and times; cook meat and fish to USDA safe temperatures. storage: one sentence on storing and reheating.`,
   ].filter(Boolean).join('\n');
 }
 async function invent() {
@@ -1213,8 +1254,8 @@ function importPrompt(url, text) {
   return [
     'Extract the recipe from this web page text for an allergy-aware meal-prep planner. The text may include navigation, ads, comments and a long story before the recipe; find the actual recipe.',
     'Reply with only JSON in this shape:',
-    '{"found":true,"name":"","credit":"","cuisine":"","protein":"chicken|turkey|beef|pork|lamb|fish|shrimp|tofu|beans|eggs|veggie","meal":"main|breakfast|snack|dessert","minutes":45,"servings":4,"freezes":true,"heat":0,"ingredients":[{"qty":1.5,"unit":"lb","item":"chicken thighs","note":"boneless","optional":false,"aisle":"produce|meat|seafood|dairy|bakery|pantry|frozen|spices|staples","contains":[],"role":""}],"steps":[""]}',
-    'credit: the site, publication or author the recipe is from, as the page names it, or an empty string. meal: main, breakfast, snack (snacks, sides, starters) or dessert. ' + ROLE_RULES,
+    '{"found":true,"name":"","credit":"","cuisine":"","protein":"chicken|turkey|beef|pork|lamb|fish|shrimp|tofu|beans|eggs|veggie","meal":"main|breakfast|snack|dessert|drink","keepsDays":4,"minutes":45,"servings":4,"freezes":true,"heat":0,"ingredients":[{"qty":1.5,"unit":"lb","item":"chicken thighs","note":"boneless","optional":false,"aisle":"produce|meat|seafood|dairy|bakery|pantry|frozen|spices|staples","contains":[],"role":""}],"steps":[""]}',
+    'credit: the site, publication or author the recipe is from, as the page names it, or an empty string. meal: main, breakfast, snack (snacks, sides, starters), dessert, or drink (any beverage, with or without alcohol). keepsDays: for a drink, how many days it keeps in the fridge, 0 if it is made fresh to serve; leave 4 for food. ' + ROLE_RULES,
     'item is the plain ingredient name without amounts. qty is a number or null. contains lists which of dairy, egg, fish, shellfish, treenut, peanut, gluten, soy, sesame, coconut the ingredient has or commonly has. ' + ALLERGY_RULES + ' steps: the method condensed to at most 10 short steps. freezes: whether the dish freezes well. heat: 0 none, 1 mild, 2 spicy. If the text holds no recipe, reply {"found":false}.',
     url ? 'Page URL: ' + url : '',
     'Page text:', '"""', text, '"""',
@@ -1546,6 +1587,7 @@ document.addEventListener('change', e => {
   if (t.id === 'noticeChk') { $('#noticeOk').disabled = !t.checked; return; }
   if (t.classList.contains('pname')) { const p = personById(t.closest('.person').dataset.pid); if (p && t.value.trim() !== p.name) savePerson(p, { name: t.value.trim().slice(0, 40) }); return; }
   if (t.id === 'fMeal') return setF({ meal: t.value });
+  if (t.id === 'fAlc') return setF({ alc: t.value });
   if (t.id === 'fSrc') return setF({ src: t.value });
   if (t.classList.contains('drole') && draft) {
     const i = +t.dataset.i, x = draft.i[i];
@@ -1590,6 +1632,7 @@ function fillStatic() {
   $('#fCuisine').insertAdjacentHTML('beforeend', [...new Set(R.map(r => r.c))].sort().map(c => `<option>${esc(c)}</option>`).join(''));
   $('#fSrc').value = F.src || 'all'; if ($('#fSrc').value !== F.src) F.src = 'all';
   $('#fMeal').value = F.meal; if ($('#fMeal').value !== F.meal) F.meal = 'main';
+  $('#fAlc').value = F.alc || '';
   $('#fTime').value = String(F.time || 0); $('#fProtein').value = F.protein; $('#fCuisine').value = F.cuisine;
   if ($('#fProtein').value !== F.protein) F.protein = '';
   if ($('#fCuisine').value !== F.cuisine) F.cuisine = '';
@@ -1691,7 +1734,7 @@ function setPl(patch) { ls.set('mp.plan', Object.assign(plCfg(), patch)); render
 const todayIso = () => MP.isoDay(new Date());
 function plDays() { const c = plCfg(), st = c.start || todayIso(); return Array.from({ length: c.days }, (_, i) => MP.addDays(st, i)); }
 const plColor = id => PL_COLORS[[...String(id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % PL_COLORS.length];
-const plFilter = () => { const mk = marks(); return r => MP.inPool(r, Object.assign({}, F, { fav: false }), mk); };
+const plFilter = () => { const mk = marks(), f = Object.assign({}, F, { fav: false }); if (f.meal === 'drink') f.meal = 'main'; return r => MP.inPool(r, f, mk); };
 function plSay(m) { $('#plNote').textContent = m || ''; }
 function openPlanner(push) {
   planning = true; plSel = null;
@@ -1742,7 +1785,7 @@ function renderPlanner() {
     }).join('');
     const bars = segs.map(g => {
       const x = g.x, span = g.to - g.from + 1, starts = g.a >= r0, ck = MP.check(x.r, exFor(x), D, prefs());
-      const label = `${x.r.n}: cook ${fmtDay(x.day)}, eat by ${fmtDay(g.b)}${x.r.z ? ', freezes' : ''}${x.who ? ', with its own guest list' : ''}${ck.ok ? '' : ', doesn’t fit everyone eating it'}`;
+      const label = `${x.r.n}: ${isDrink(x.r) ? (x.r.f ? `make ${fmtDay(x.day)}, drink by ${fmtDay(g.b)}` : `make it fresh ${fmtDay(x.day)}`) : `cook ${fmtDay(x.day)}, eat by ${fmtDay(g.b)}`}${x.r.z ? ', freezes' : ''}${x.who ? ', with its own guest list' : ''}${ck.ok ? '' : ', doesn’t fit everyone eating it'}`;
       const cls = 'pbar' + (starts ? (span === 1 ? ' one' : ' starts') : '') + (ck.ok ? '' : ' bad') + (plSel && plSel.kind === 'meal' && plSel.id === x.id ? ' sel' : '');
       return `<button class="${cls}" type="button" data-pl-meal="${esc(x.id)}" style="grid-column:${g.from + 1} / span ${span};grid-row:${g.lane + 2};--c:${plColor(x.id)};--span:${span}" aria-label="${esc(label)}"><span>${esc(x.r.n)}</span>${x.r.z ? '<i aria-hidden="true">❄</i>' : ''}${x.who ? '<i aria-hidden="true">+</i>' : ''}</button>`;
     }).join('');
@@ -1771,9 +1814,9 @@ function renderPlPanel() {
     const eat = peopleFor(x), ck = MP.check(x.r, MP.exclusions(eat), D, prefs()), last = MP.addDays(x.day || todayIso(), x.r.f), days = plDays();
     if (x.day && !days.includes(x.day)) days.unshift(x.day);
     box.innerHTML = `<h3>${esc(x.r.n)}${credSup(x.r, false)}</h3>
-<p class="muted">${x.day ? `Cook ${esc(fmtDay(x.day, true))}, eat by ${esc(fmtDay(last, true))}.` : ''} ${x.r.z ? 'Freezes well: freeze what you won’t eat by then on cook day.' : 'Doesn’t freeze well, so plan to finish it.'}</p>
+<p class="muted">${isDrink(x.r) ? `${x.day ? (x.r.f ? `Make ${esc(fmtDay(x.day, true))}, drink by ${esc(fmtDay(last, true))}.` : `Make it fresh ${esc(fmtDay(x.day, true))}, right before serving.`) : ''} ${esc(alcText(x.r) === 'no alcohol' ? 'No alcohol.' : cap(alcText(x.r)) + '.')}` : `${x.day ? `Cook ${esc(fmtDay(x.day, true))}, eat by ${esc(fmtDay(last, true))}.` : ''} ${x.r.z ? 'Freezes well: freeze what you won’t eat by then on cook day.' : 'Doesn’t freeze well, so plan to finish it.'}`}</p>
 ${ck.ok ? `<p class="okline">Fits ${esc(listNames(eat.map(q => q.name || 'someone')) || 'everyone')}${ck.swap.length || ck.skip.length ? `, adjusted: ${esc(adjText(ck))}` : ''}.</p>` : `<p class="warn">Doesn’t fit: ${esc(blockText(ck))}. Swap it for another dish below.</p>`}
-<p class="lab">Who's eating this meal</p><div class="chips">${plChips(who)}</div>
+<p class="lab">${isDrink(x.r) ? 'Who’s having this' : 'Who’s eating this meal'}</p><div class="chips">${plChips(who)}</div>
 <div class="plguests"></div>
 <div class="plrow"><label>Batch<select data-pl-mult="1">${[1, 1.5, 2].map(v => `<option value="${v}"${v === x.m ? ' selected' : ''}>×${v} (${x.r.s * v} servings)</option>`).join('')}</select></label>
 <label>Cook on<select data-pl-move="1">${days.map(d => `<option value="${d}"${d === x.day ? ' selected' : ''}>${esc(fmtDay(d))}</option>`).join('')}</select></label></div>
@@ -1783,7 +1826,7 @@ ${ck.ok ? `<p class="okline">Fits ${esc(listNames(eat.map(q => q.name || 'someon
 <p class="lab">Who's eating</p><div class="chips">${plChips(who)}</div>
 <div class="plguests"></div>
 <div class="acts"><button class="btn hot" type="button" data-pl-surprise="1">Surprise me</button></div>
-<input class="field" id="plQ" type="search" placeholder="Or search dishes that fit" aria-label="Search dishes that fit everyone eating" autocomplete="off">
+<input class="field" id="plQ" type="search" placeholder="Or search dishes and drinks that fit" aria-label="Search dishes and drinks that fit everyone eating" autocomplete="off">
 <ul class="plopts" id="plOpts"></ul><p class="muted small" id="plCount"></p>`;
     $('#plQ').value = plSel.q || '';
     renderPlOpts();
@@ -1801,11 +1844,12 @@ function renderPlOpts() {
   if (!plSel || plSel.kind !== 'add' || !$('#plOpts')) return;
   const who = plWho(), eat = people().filter(q => who.includes(q.id)).map(q => Object.assign({}, q, { on: true })), ex = MP.exclusions(eat);
   const q = MP.fold(plSel.q || ''), mk = marks(), inWeek = new Set(Object.keys(S.week)), seed = plSel.seed || 1;
-  const fits = ALL.filter(r => !inWeek.has(r.id) && mk[r.id] !== -1 && (!q || MP.fold([r.n, r.c, r.p, r.cr || ''].join(' ')).includes(q)) && MP.check(r, ex, D, prefs()).ok);
+  // without a search, suggest food; search to find drinks for the table too
+  const fits = ALL.filter(r => !inWeek.has(r.id) && mk[r.id] !== -1 && (q ? MP.fold([r.n, r.c, r.p, kindWords(r), r.cr || ''].join(' ')).includes(q) : !isDrink(r)) && MP.check(r, ex, D, prefs()).ok);
   const h = id => [...id].reduce((a, ch) => (a * 33 + ch.charCodeAt(0) + seed * 7919) >>> 0, 5381);
   const opts = (q ? fits.slice().sort((a, b) => a.n.localeCompare(b.n)) : fits.slice().sort((a, b) => h(a.id) - h(b.id))).slice(0, 12);
-  $('#plOpts').innerHTML = opts.map(r => `<li><button class="nm" type="button" data-pl-pick="${esc(r.id)}">${esc(r.n)}${credSup(r, false)}</button><small>${esc([r.c, (r.te ? '~' : '') + r.t + ' min', 'fridge ' + r.f + ' days', r.z ? 'freezes' : ''].filter(Boolean).join(' · '))}</small></li>`).join('') || '<li class="empty">Nothing fits everyone eating with that search.</li>';
-  $('#plCount').textContent = `${fits.length} ${fits.length === 1 ? 'dish fits' : 'dishes fit'} ${eat.length ? listNames(eat.map(p2 => p2.name || 'someone')) : 'the filters'}.`;
+  $('#plOpts').innerHTML = opts.map(r => `<li><button class="nm" type="button" data-pl-pick="${esc(r.id)}">${esc(r.n)}${credSup(r, false)}</button><small>${esc([r.c, (r.te ? '~' : '') + r.t + ' min', fridgeText(r), r.z ? 'freezes' : '', isDrink(r) ? alcText(r) : ''].filter(Boolean).join(' · '))}</small></li>`).join('') || '<li class="empty">Nothing fits everyone eating with that search.</li>';
+  $('#plCount').textContent = `${fits.length} ${q ? (fits.length === 1 ? 'match fits' : 'matches fit') : fits.length === 1 ? 'dish fits' : 'dishes fit'} ${eat.length ? listNames(eat.map(p2 => p2.name || 'someone')) : 'the filters'}.`;
 }
 /* One meal's batch: enough servings for everyone at that meal. */
 const oneMealM = (r, n) => [1, 1.5, 2].find(v => r.s * v >= n) || 2;
