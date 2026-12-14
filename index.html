@@ -51,6 +51,16 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[h
 .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
 .pool{margin:18px 0 0;font-size:15px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
 #note{font-size:15px;font-weight:600;margin:6px 0 0}
+.disc{font-size:14px;margin:10px 0 0;opacity:.85}
+#notice{max-width:560px;width:calc(100% - 32px);border:0;border-radius:20px;padding:24px 24px 20px;background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+#notice::backdrop{background:rgba(20,17,12,.65)}
+#notice h2{font-size:30px;line-height:1.05;margin:0 0 10px}
+#notice ul{padding-left:20px;margin:10px 0}
+#notice li{margin:7px 0;line-height:1.4}
+#notice .fine{font-size:14px;color:var(--mute);margin:10px 0}
+.agree{display:flex;gap:12px;align-items:flex-start;margin:14px 0 16px;font-weight:700;line-height:1.35}
+.agree input{width:22px;height:22px;flex:none;margin:1px 0 0;accent-color:var(--chili)}
+#noticeOk[disabled]{opacity:.45;cursor:not-allowed}
 </style>
 <header class="band">
   <div class="wrap top">
@@ -72,8 +82,24 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[h
     </div>
     <div class="pool"><span id="pool"></span><button class="link" id="invent" type="button" hidden>Ask Claude to invent one</button><button class="link" id="stop" type="button" hidden>Stop</button></div>
     <p id="note" role="status"></p>
+    <p class="disc">Planning aid, not medical advice: tags can be wrong, so read labels. <button class="link" type="button" id="noticeLink">Read the notice</button></p>
   </section>
 </header>
+<dialog id="notice" aria-labelledby="noticeH">
+  <form id="noticeForm">
+    <h2 id="noticeH">Before you cook</h2>
+    <p>This app helps you plan meals. It isn't medical advice, and it can be wrong.</p>
+    <ul>
+      <li>Allergen and diet tags are a best guess. They come from keyword rules, recipe data from other sites and, for recipes you import, a small AI model, and any of these can miss something.</li>
+      <li>Packaged foods vary by brand and change over time, and the app can't know about cross-contact. Always read the label.</li>
+      <li>Recipes from TheMealDB and other sites are shown as their sources published them. Times and servings are estimates.</li>
+      <li>If someone you cook for has a severe allergy, follow their allergist's advice over anything here.</li>
+    </ul>
+    <p class="fine">Provided as is, with no warranty. You're responsible for what you cook and serve.</p>
+    <label class="agree"><input type="checkbox" id="noticeChk"> I understand the app can be wrong, and I'll check ingredients and labels myself.</label>
+    <button class="btn hot" id="noticeOk" type="submit" disabled>Start cooking</button>
+  </form>
+</dialog>
 
 <style>
 .rec{padding-block:32px 12px}

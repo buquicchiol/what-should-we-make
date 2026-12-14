@@ -23,3 +23,4 @@ Any static web server works, for example `python3 -m http.server` in this folder
 - A Content-Security-Policy in index.html allows scripts from this site only and network requests to this site only.
 - Allergen tags are on the cautious side and swaps cover common cases, but packaged foods vary by brand.
   This is a planning aid, not medical advice: always read the label.
+- Visitors see a notice on their first visit and tick a box acknowledging the app can be wrong before they can use it.

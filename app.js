@@ -15,13 +15,13 @@ const MP = (() => {
     { k: 'coconut', l: 'Coconut', d: 'Since 2025 the FDA no longer counts coconut as a tree nut, so US labels may not flag it. Read the ingredient list.' },
   ];
   const AKEYS = ALLERGENS.map(a => a.k);
-  const MEAT = ['poultry', 'beef', 'pork', 'lamb'];
+  const MEAT = ['poultry', 'beef', 'pork', 'lamb', 'othermeat'];
   const DIETS = [
     { k: 'vegetarian', l: 'Vegetarian', t: [...MEAT, 'fish', 'shellfish'] },
     { k: 'vegan', l: 'Vegan', t: [...MEAT, 'fish', 'shellfish', 'dairy', 'egg', 'honey'] },
     { k: 'pescatarian', l: 'Pescatarian', t: MEAT },
     { k: 'nopork', l: 'No pork', t: ['pork'] },
-    { k: 'noredmeat', l: 'No red meat', t: ['beef', 'pork', 'lamb'] },
+    { k: 'noredmeat', l: 'No red meat', t: ['beef', 'pork', 'lamb', 'othermeat'] },
     { k: 'noalcohol', l: 'No alcohol', t: ['alcohol'] },
   ];
   const GROUPS = { 'mushrooms': { t: 'mushroom' }, 'nightshades': { t: 'nightshade' }, 'onion & garlic': { t: 'allium' }, 'spicy food': { spicy: true } };
@@ -34,7 +34,7 @@ const MP = (() => {
   const TAG_LABEL = {
     dairy: 'dairy', egg: 'eggs', fish: 'fish', shellfish: 'shellfish', treenut: 'tree nuts', peanut: 'peanuts', gluten: 'gluten',
     soy: 'soy', sesame: 'sesame', coconut: 'coconut', poultry: 'poultry', beef: 'beef', pork: 'pork', lamb: 'lamb',
-    alcohol: 'alcohol', honey: 'honey', mushroom: 'mushrooms', nightshade: 'nightshades', allium: 'onion & garlic', hot: 'chile heat',
+    othermeat: 'other meat', alcohol: 'alcohol', honey: 'honey', mushroom: 'mushrooms', nightshade: 'nightshades', allium: 'onion & garlic', hot: 'chile heat',
   };
   const ALL_TAGS = Object.keys(TAG_LABEL);
   const PROTEINS = ['chicken', 'turkey', 'beef', 'pork', 'lamb', 'fish', 'shrimp', 'tofu', 'beans', 'eggs', 'veggie'];
@@ -239,7 +239,23 @@ const MP = (() => {
     if (/[^aeiou]y$/.test(n)) return n.slice(0, -1) + 'ies';
     return n + 's';
   }
-  function nameFmt(def, q, u) { return !u && q != null && q > 1 ? (def.pl || plural(def.n)) : def.n; }
+  /* "1 eggs" -> "1 egg", "1 bay leaves" -> "1 bay leaf"; words that stay plural (oats, chickpeas, sprouts) are left alone */
+  const ONE = { leaves: 'leaf', loaves: 'loaf', halves: 'half', chillies: 'chilli', chilies: 'chili', cookies: 'cookie', pies: 'pie', brownies: 'brownie', veggies: 'veggie', movies: 'movie', calories: 'calorie' };
+  const KEEP_S = /(ss|us|is|vegetables|beans|peas|lentils|oats|greens|noodles|sprouts|grits|molasses|chickpeas|raisins|sultanas|currants|seeds|flakes|crumbs|chips|olives|capers|herbs|spices|fries|clams|mussels|scraps|trimmings|dregs|bits|innards|giblets)$/;
+  function oneOf(name) {
+    const m = String(name).match(/^(.*?)([a-zà-ÿ]+)$/i);
+    if (!m) return name;
+    const head = m[1], last = m[2], l = last.toLowerCase();
+    if (ONE[l]) return head + ONE[l];
+    if (KEEP_S.test(l) || !l.endsWith('s')) return name;
+    if (/[^aeiou]ies$/.test(l)) return head + last.slice(0, -3) + 'y';
+    if (/(ches|shes|xes|oes)$/.test(l)) return head + last.slice(0, -2);
+    return head + last.slice(0, -1);
+  }
+  function nameFmt(def, q, u) {
+    if (u || q == null) return def.n;
+    return q > 1 ? (def.pl || plural(def.n)) : oneOf(def.n);
+  }
   function amount(q, u) { return [fq(q), unitFmt(u, q)].filter(Boolean).join(' '); }
   function perText(def, q) { return 'for ' + fq(q) + ' ' + (q > 1 ? def.per + 's' : def.per); }
 
@@ -279,7 +295,7 @@ const MP = (() => {
       /\b(coconut|oat|almond|soy|rice|cashew|hemp|pea|flax|peanut|nut|seed|sunflower|cocoa|shea|apple)\s+(milk|butter|cream|yogh?urt|cheese)\b|\b(dairy|milk)[- ]free\b[^,;]*|\bnon[- ]?dairy\b[^,;]*|\bplant[- ]based\b[^,;]*|\bvegan\b[^,;]*|\bcream of tartar\b|\bbutter\s+(lettuce|beans?)\b/gi],
     ['egg', /\b(eggs?|egg yolks?|egg whites?|mayo|mayonnaise|aioli|meringue)\b/i, /\beggplants?\b|\begg[- ]free\b[^,;]*|\bvegan\b[^,;]*|\bflax\s*eggs?\b/gi],
     ['fish', /\b(fish|salmon|tuna|cod|tilapia|halibut|trout|sardines?|anchov(y|ies)|mackerel|haddock|snapper|sea bass|branzino|pollock|catfish|swordfish|mahi|bonito|katsuobushi|dashi|worcestershire|caesar|nam pla|kimchi)\b/i, /\bfish[- ]free\b[^,;]*|\bvegan\b[^,;]*/gi],
-    ['shellfish', /\b(shrimp|prawns?|crab|lobster|crawfish|crayfish|langoustines?|clams?|mussels?|scallops?|oysters?|squid|calamari|octopus|cuttlefish|curry paste|shrimp paste|belacan|kimchi|xo sauce)\b/i, /\bvegan\b[^,;]*|\b(shellfish|shrimp)[- ]free\b[^,;]*|\boyster mushrooms?\b/gi],
+    ['shellfish', /\b(shrimp|prawns?|crab|lobster|crawfish|crayfish|langoustines?|clams?|mussels?|scallops?|oysters?|squid|calamari|octopus|cuttlefish|curry paste|shrimp paste|belacan|kimchi|xo sauce|snails?|escargots?|conchs?|whelks?)\b/i, /\bvegan\b[^,;]*|\b(shellfish|shrimp)[- ]free\b[^,;]*|\boyster mushrooms?\b/gi],
     ['treenut', /\b(almonds?|cashews?|walnuts?|pecans?|pistachios?|hazelnuts?|filberts?|macadamias?|pine ?nuts?|pignoli|brazil nuts?|pesto|praline|marzipan|frangipane|nutella|gianduja|amaretto|tree ?nuts?)\b/i, /\bnut[- ]free\b[^,;]*/gi],
     ['peanut', /\b(peanuts?|satay|groundnuts?)\b/i, /\bpeanut[- ]free\b[^,;]*/gi],
     ['gluten', /\b(wheat|flour|breads?|breadcrumbs?|bread crumbs|panko|pasta|spaghetti|penne|rigatoni|ziti|orzo|orecchiette|macaroni|fettuccine|linguine|lasagn[ae]|noodles?|couscous|barley|rye|farro|bulgur|freekeh|spelt|semolina|seitan|soy sauce|shoyu|teriyaki|hoisin|tortillas?|pitas?|naan|wraps?|buns?|rolls?|croutons?|crackers?|beer|malt|gochujang|miso|udon|ramen|soba|dumplings?|wontons?|gnocchi|tempura|roux|biscuits?|puff pastry|phyllo|filo|oats?|oatmeal|worcestershire)\b/i,
@@ -291,6 +307,8 @@ const MP = (() => {
     ['beef', /\b(beef|steak|veal|brisket|chuck|sirloin|rib[- ]?eye|flank|skirt steak|short ribs?|oxtail|tallow|suet)\b/i, /\bvegan\b[^,;]*|\bplant[- ]based\b[^,;]*/gi],
     ['pork', /\b(pork|bacon|ham|hams|sausages?|chorizo|prosciutto|pancetta|guanciale|salami|pepperoni|lard|andouille|kielbasa|bratwurst|spam|lardons?|lardo|fatback)\b/i, /\b(chicken|turkey|vegan|plant[- ]based|beef|lamb|veggie)\s+(sausages?|bacon|chorizo|pepperoni|ham)\b/gi],
     ['lamb', /\b(lamb|mutton|goat)\b/i, /\bgoat('?s)? cheese\b/gi],
+    // game and other animals the four meat tags miss, so vegetarian filters still catch them
+    ['othermeat', /\b(frogs?'? ?legs?|rabbit|hare|venison|bison|elk|kangaroo|alligator|turtle|snails?|escargots?|horse ?meat|wild game)\b/i, /\bvegan\b[^,;]*|\bplant[- ]based\b[^,;]*/gi],
     ['alcohol', /\b(wine|beer|ale|lager|stout|sake|mirin|sherry|vodka|rum|bourbon|whiske?y|brandy|cognac|tequila|mezcal|shaoxing|marsala|vermouth|liqueur|hard cider)\b/i, /\b(wine|sherry|rice|malt)\s+vinegar\b|\bnon[- ]alcoholic\b[^,;]*/gi],
     ['honey', /\bhoney\b/i, null],
     ['mushroom', /\b(mushrooms?|shiitake|cremini|portobello|porcini|chanterelles?|enoki|maitake|morels?|truffles?)\b/i, null],
@@ -602,7 +620,7 @@ const MP = (() => {
     ALLERGENS, AKEYS, DIETS, GROUPS, TAG_LABEL, ALL_TAGS, PROTEINS, AISLES,
     ROLE_ITEMS, ROLE_LABEL, MEALS, roleFamily, recipeSignals, ruleRole, mealOf, sourceOf,
     norm, fold, singular, allergyKeys, aliasOf, termHits, hidHit, softNotes, hiddenIn, exclusions, conflicts, check, resolve, whyText, inPool, orderSwaps, swapOptions, perText,
-    fq, unitFmt, nameFmt, amount, plural, grocery, groceryQty, scanTags, lookup, unitNorm, parseQ, parseLines,
+    fq, unitFmt, nameFmt, oneOf, amount, plural, grocery, groceryQty, scanTags, lookup, unitNorm, parseQ, parseLines,
     buildIngredient, buildRecipe, sanitizeCustom, parseLine, fromLD, clean, guessProtein,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -1241,6 +1259,7 @@ document.addEventListener('click', async e => {
       return;
     case 'ban': if (r) { temp = null; await put('marks', r.id, { v: -1 }); } return;
     case 'invent': invent(); return;
+    case 'noticeLink': openNotice(true); return;
     case 'stop': if (busy) busy.abort(); return;
     case 'addp': {
       const ps = people();
@@ -1316,6 +1335,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target;
+  if (f.id === 'noticeForm') { if ($('#noticeChk').checked) { ls.set('mp.notice', NOTICE_V); closeNotice(); } return; }
   if (f.id === 'impForm') return runImport(false);
   if (f.classList.contains('adddl')) {
     const card = f.closest('.person'), p = card && personById(card.dataset.pid), input = $('input', f);
@@ -1349,6 +1369,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t.id === 'noticeChk') { $('#noticeOk').disabled = !t.checked; return; }
   if (t.classList.contains('pname')) { const p = personById(t.closest('.person').dataset.pid); if (p && t.value.trim() !== p.name) savePerson(p, { name: t.value.trim().slice(0, 40) }); return; }
   if (t.id === 'fMeal') return setF({ meal: t.value });
   if (t.id === 'fSrc') return setF({ src: t.value });
@@ -1399,7 +1420,22 @@ function fillStatic() {
   $('#ingList').innerHTML = Object.keys(MP.GROUPS).concat(names).map(n => `<option value="${esc(n)}"></option>`).join('');
 }
 
+/* ---------- the notice: acknowledged once per browser; bump NOTICE_V when the wording changes ---------- */
+const NOTICE_V = 1;
+const noticeOk = () => ls.get('mp.notice') === NOTICE_V;
+function openNotice(force) {
+  const d = $('#notice');
+  if (!d || (noticeOk() && !force)) return;
+  $('#noticeChk').checked = noticeOk();
+  $('#noticeOk').disabled = !noticeOk();
+  $('#noticeOk').textContent = noticeOk() ? 'Close' : 'Start cooking';
+  if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
+}
+function closeNotice() { const d = $('#notice'); if (typeof d.close === 'function') d.close(); else d.removeAttribute('open'); }
+$('#notice').addEventListener('cancel', e => { if (!noticeOk()) e.preventDefault(); });
+
 (async () => {
+  openNotice(false);
   let a = 0, b = 0;
   const prog = () => { $('#meta').textContent = `Loading recipes… ${Math.round((a + b) / 1024)} KB`; };
   try {

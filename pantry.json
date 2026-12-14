@@ -319,5 +319,11 @@
 {"n":"corn oil","a":"staples","t":[]},
 {"n":"whole kernel corn","a":"pantry","t":[],"aka":["canned corn"]},
 {"n":"baking soda","a":"pantry","t":[]},
-{"n":"vodka","a":"pantry","t":["alcohol"],"sw":["water + lemon juice"]}
+{"n":"vodka","a":"pantry","t":["alcohol"],"sw":["water + lemon juice"]},
+{"n":"farfalle","a":"pantry","t":["gluten"],"sw":["gluten-free pasta"],"aka":["bow-tie pasta","bowtie pasta"]},
+{"n":"english mustard","a":"pantry","t":["gluten"],"sw":["dijon mustard"],"note":"Colman's and some other brands add wheat flour, so check the label"},
+{"n":"mustard powder","a":"spices","t":["gluten"],"sw":["ground mustard seed"],"note":"Colman's adds wheat flour; pure ground mustard seed doesn't"},
+{"n":"ground mustard seed","a":"spices","t":[],"aka":["ground mustard","dry mustard"]},
+{"n":"plant milk","a":"dairy","t":["soy","treenut"],"sw":["unsweetened oat milk","unsweetened pea milk","unsweetened rice milk","unsweetened soy milk","unsweetened almond milk"],"aka":["vegetable milk","vegetable millk","non-dairy milk","dairy-free milk"],"not":["milk"],"note":"any unsweetened plant milk; for soy or nut allergies the recipe names a safe one"},
+{"n":"vanilla bean paste","a":"spices","t":["alcohol"],"sw":["alcohol-free vanilla"],"note":"most pastes are made with vanilla extract"}
 ]
