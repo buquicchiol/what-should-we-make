@@ -11,7 +11,7 @@ Any static web server works, for example `python3 -m http.server` in this folder
 2. In the repository: Settings > Pages > Build and deployment > Deploy from a branch, then pick the branch and `/ (root)`.
 
 ## Where the recipes come from
-- 148 recipes written for this app by Claude.
+- 148 recipes written for this app by Claude, plus 3 house favorites from other cooks, each credited: Memorie di Angelina, Cooks.com and Kate.
 - Recipe data from TheMealDB (https://www.themealdb.com/), fetched through its official API. Each of those dishes
   credits and links back to its TheMealDB page. TheMealDB's agent guide asks publicly released apps and production
   services to use production or Premium access, so get a supporter key before automating refreshes for a public site.

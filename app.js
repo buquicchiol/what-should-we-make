@@ -201,7 +201,7 @@ const MP = (() => {
   /* Pool filter for the non-safety preferences. */
   const MEALS = ['main', 'breakfast', 'snack', 'dessert'];
   const mealOf = r => MEALS.find(k => k !== 'main' && (r.g || []).includes(k)) || 'main';
-  const sourceOf = r => r.x === 'mealdb' ? 'mealdb' : r.x === 'import' || r.x === 'invent' ? 'mine' : 'ours';
+  const sourceOf = r => r.x === 'mealdb' ? 'mealdb' : r.x === 'import' || r.x === 'invent' ? 'mine' : r.x === 'house' ? 'house' : 'ours';
   function inPool(r, f, marks) {
     if (marks[r.id] === -1) return false;
     if (f.meal && f.meal !== 'any' && mealOf(r) !== f.meal) return false;
@@ -786,7 +786,7 @@ function renderPick() {
     $('#make').textContent = inW ? 'On this week’s list' : 'We’ll make it';
     $('#fav').setAttribute('aria-pressed', String(loved));
     $('#fav').querySelector('span').textContent = loved ? 'Loved' : 'Love it';
-    $('#ban').hidden = !!(temp && temp.x && !S.custom[temp.id]);
+    $('#ban').hidden = !!(temp && MP.sourceOf(temp) === 'mine' && !S.custom[temp.id]);
   }
   const names = people().filter(p => p.on).map(p => p.name || 'someone');
   const n = bag.length;
@@ -945,7 +945,7 @@ function renderList() {
     const st = banned ? '<span class="st">Banished</span>' : !ck.ok ? `<span class="st no">${esc(blockText(ck))}</span>` : ck.swap.length ? '<span class="st">Fits, with swaps</span>' : '<span class="st ok">Fits</span>';
     const inW = !!S.week[r.id];
     rows.push(`<li><div><button class="nm" type="button" data-act="pick" data-id="${esc(r.id)}">${esc(r.n)}${credSup(r, false)}</button><small>${esc([r.c, (r.te ? '~' : '') + r.t + ' min', r.p, MP.mealOf(r) === 'main' ? '' : MP.mealOf(r) === 'snack' ? 'snack or side' : MP.mealOf(r)].filter(Boolean).join(' · '))}</small>${st}</div>
-<div class="ra"><button class="chip" type="button" data-act="wk" data-id="${esc(r.id)}" aria-pressed="${inW}">${inW ? 'On the list' : 'Add to week'}</button>${banned ? `<button class="link" type="button" data-act="unban" data-id="${esc(r.id)}">Bring back</button>` : ''}${r.x ? `<button class="link" type="button" data-act="delc" data-id="${esc(r.id)}">Delete</button>` : ''}</div></li>`);
+<div class="ra"><button class="chip" type="button" data-act="wk" data-id="${esc(r.id)}" aria-pressed="${inW}">${inW ? 'On the list' : 'Add to week'}</button>${banned ? `<button class="link" type="button" data-act="unban" data-id="${esc(r.id)}">Bring back</button>` : ''}${MP.sourceOf(r) === 'mine' ? `<button class="link" type="button" data-act="delc" data-id="${esc(r.id)}">Delete</button>` : ''}</div></li>`);
   }
   $('#list').innerHTML = rows.join('') || '<li class="empty">No dishes match.</li>';
   $('#acount').textContent = `${rows.length} of ${ALL.length} dishes`;

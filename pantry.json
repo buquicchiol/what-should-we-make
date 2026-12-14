@@ -312,5 +312,12 @@
 {"n":"banana leaves","a":"produce","t":[],"aka":["banana leaf"],"not":["banana"],"rel":["banana"]},
 {"n":"banana peppers","a":"produce","t":["nightshade"],"aka":["banana pepper"],"not":["banana"]},
 {"n":"water chestnuts","a":"pantry","t":[],"aka":["water chestnut"],"not":["chestnut"]},
-{"n":"kiwi","a":"produce","t":[],"aka":["kiwifruit","kiwi fruit"]}
+{"n":"kiwi","a":"produce","t":[],"aka":["kiwifruit","kiwi fruit"]},
+{"n":"pancetta","a":"meat","t":["pork"]},
+{"n":"strained tomatoes (passata)","a":"pantry","t":["nightshade"],"aka":["passata","tomato purée"]},
+{"n":"yellow cornmeal","a":"pantry","t":[]},
+{"n":"corn oil","a":"staples","t":[]},
+{"n":"whole kernel corn","a":"pantry","t":[],"aka":["canned corn"]},
+{"n":"baking soda","a":"pantry","t":[]},
+{"n":"vodka","a":"pantry","t":["alcohol"],"sw":["water + lemon juice"]}
 ]
