@@ -72,23 +72,26 @@ const MP = (() => {
   };
   const allergyKeys = term => { const t = norm(term); return ALLERGY_WORDS[t] || ALLERGY_WORDS[singular(t)] || null; };
 
+  // accents don't matter when matching or searching: "puree" finds purée, "jalapeno" finds jalapeño
+  const fold = s => norm(s).normalize('NFD').replace(/[̀-ͯ]/g, '');
+
   /* Does a pantry entry match a free-text dislike like "olives" or "cilantro"?
      An allergy also counts def.rel: things a dislike can ignore but an allergy can't (avocado oil, plantains for banana). */
   function termHits(def, term, allergy) {
     const t = norm(term);
     if (!t || GROUPS[t]) return false;
     if (WORD_TAGS[t] && WORD_TAGS[t].some(x => (def.t || []).includes(x))) return true;
-    const s = singular(t);
-    if (allergy && (def.rel || []).some(x => singular(x) === s)) return true;
-    if ((def.not || []).some(x => singular(x) === s)) return false;
-    const re = termRe(t);
-    return re.test(unfree(def.n)) || (def.aka || []).some(a => re.test(unfree(a)));
+    const f = fold(t), s = singular(f);
+    if (allergy && (def.rel || []).some(x => singular(fold(x)) === s)) return true;
+    if ((def.not || []).some(x => singular(fold(x)) === s)) return false;
+    const re = termRe(f);
+    return re.test(fold(unfree(def.n))) || (def.aka || []).some(a => re.test(fold(unfree(a))));
   }
 
   /* Is a dislike only a hidden part of this item: fish in fish sauce, chicken in chicken broth, egg in a cake? */
   function hidHit(def, term) {
-    const s = singular(norm(term));
-    return !!s && (def.hid || []).some(h => singular(h) === s);
+    const s = singular(fold(term));
+    return !!s && (def.hid || []).some(h => singular(fold(h)) === s);
   }
 
   /* Merge everyone who's eating into one set of rules, remembering who asked for what. */
@@ -598,7 +601,7 @@ const MP = (() => {
   const api = {
     ALLERGENS, AKEYS, DIETS, GROUPS, TAG_LABEL, ALL_TAGS, PROTEINS, AISLES,
     ROLE_ITEMS, ROLE_LABEL, MEALS, roleFamily, recipeSignals, ruleRole, mealOf, sourceOf,
-    norm, singular, allergyKeys, aliasOf, termHits, hidHit, softNotes, hiddenIn, exclusions, conflicts, check, resolve, whyText, inPool, orderSwaps, swapOptions, perText,
+    norm, fold, singular, allergyKeys, aliasOf, termHits, hidHit, softNotes, hiddenIn, exclusions, conflicts, check, resolve, whyText, inPool, orderSwaps, swapOptions, perText,
     fq, unitFmt, nameFmt, amount, plural, grocery, groceryQty, scanTags, lookup, unitNorm, parseQ, parseLines,
     buildIngredient, buildRecipe, sanitizeCustom, parseLine, fromLD, clean, guessProtein,
   };
@@ -645,7 +648,9 @@ function prefs() {
 }
 function marks() { const o = {}; for (const [id, v] of Object.entries(S.marks)) if (v && (v.v === 1 || v.v === -1)) o[id] = v.v; return o; }
 function rebuild() {
-  const custom = Object.entries(S.custom).map(([id, v]) => MP.sanitizeCustom(v, id)).filter(Boolean);
+  // an older version saved stripped copies of TheMealDB dishes under their own ids; the built-in dish wins
+  const builtIn = new Set(R.map(r => r.id));
+  const custom = Object.entries(S.custom).filter(([id]) => !builtIn.has(id)).map(([id, v]) => MP.sanitizeCustom(v, id)).filter(Boolean);
   ALL = R.concat(custom);
   byId = new Map(ALL.map(r => [r.id, r]));
 }
@@ -931,10 +936,10 @@ function groceryText() {
 }
 
 function renderList() {
-  const q = MP.norm($('#q').value), only = $('#onlyFit').getAttribute('aria-pressed') === 'true', ex = EX(), mk = marks();
+  const q = MP.fold($('#q').value), only = $('#onlyFit').getAttribute('aria-pressed') === 'true', ex = EX(), mk = marks();
   const rows = [];
   for (const r of ALL.slice().sort((a, b) => a.n.localeCompare(b.n))) {
-    if (q && !MP.norm([r.n, r.c, r.p, ...r.i.map(x => x.n)].join(' ')).includes(q)) continue;
+    if (q && !MP.fold([r.n, r.c, r.p, r.cr || '', ...r.i.map(x => x.n)].join(' ')).includes(q)) continue;
     const ck = MP.check(r, ex, D, prefs()), banned = mk[r.id] === -1;
     if (only && (!ck.ok || banned)) continue;
     const st = banned ? '<span class="st">Banished</span>' : !ck.ok ? `<span class="st no">${esc(blockText(ck))}</span>` : ck.swap.length ? '<span class="st">Fits, with swaps</span>' : '<span class="st ok">Fits</span>';
@@ -1211,7 +1216,8 @@ function showDish(id) {
   renderPick(); renderRec(); toTop();
 }
 async function saveTempIfNeeded(r) {
-  if (r.x && !S.custom[r.id]) return put('custom', r.id, r);
+  // only a dish Claude just invented or an import still on screen needs saving; built-in and TheMealDB dishes never do
+  if ((r.x === 'import' || r.x === 'invent') && !S.custom[r.id]) return put('custom', r.id, r);
   return true;
 }
 function setF(patch) { Object.assign(F, patch); ls.set('mp.f', F); renderAll(); }
