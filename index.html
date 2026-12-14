@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What should we make?</title>
+<meta name="description" content="A meal-prep recipe randomizer. Tap for a random dish that fits everyone's allergies, diets and dislikes, with safe swaps like tamari for soy sauce, then build the week's prep list and a combined grocery list. Includes TheMealDB's recipe collection, each dish credited. Recipes from other websites can be added by pasting them or with a copy-recipe bookmark; a small model and keyword rules flag allergens. Big condensed dish names on a mustard-yellow band with chili-red accents, like a what-should-I-make-for-dinner generator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fffdf8,#14110c);--ink:light-dark(#1b1610,#f4efe6);--mute:light-dark(#62594d,#b5ab9b);--line:light-dark(#e6ddcd,#342c21);--card:light-dark(#f8f3ea,#1d1913);--sun:light-dark(#ffc629,#2a2107);--sunk:light-dark(#1b1610,#ffd350);--chili:light-dark(#c93216,#ff6a4d);--chiliink:light-dark(#ffffff,#1b0f0b);--claude-color:var(--sunk);--claude-background:transparent;--claude-radius:999px;--claude-font-family:Archivo,system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;font-stretch:72%;line-height:1.05;margin:0}
+h2{font-size:clamp(32px,5vw,44px)}h3{font-size:26px}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--chili);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:clamp(16px,4vw,32px)}
+.btn{min-height:44px;padding:0 18px;border-radius:999px;border:2px solid currentColor;background:transparent;font-weight:700;display:inline-flex;align-items:center;gap:8px}
+.btn.solid{background:var(--ink);color:var(--bg);border-color:var(--ink)}.btn.hot{background:var(--chili);color:var(--chiliink);border-color:var(--chili)}
+.btn:disabled{opacity:.45;cursor:default}
+.chip{min-height:44px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--bg);font-size:15px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.link{background:none;border:0;padding:0 2px;min-height:44px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.muted{color:var(--mute)}.small{font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.band{background:var(--sun);color:var(--sunk)}
+.top{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;padding-top:16px}
+.top h1{font-size:32px;margin-right:auto}
+.eat{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px;font-weight:700}
+.band .chip{background:transparent;border-color:color-mix(in srgb,var(--sunk) 40%,transparent);color:var(--sunk)}
+.band .chip[aria-pressed=true]{background:var(--sunk);color:var(--sun);border-color:var(--sunk)}
+.band .btn.solid{background:var(--sunk);color:var(--sun);border-color:var(--sunk)}
+.pick{padding-block:clamp(28px,6vw,56px) clamp(28px,5vw,44px);min-height:min(64vh,600px);display:flex;flex-direction:column;justify-content:center}
+.lead{font-size:20px;font-weight:600;margin:0}
+.cr{font-size:12px;font-weight:700;font-stretch:100%;letter-spacing:0;color:var(--mute);margin-left:.35em;vertical-align:super;line-height:0;white-space:nowrap}
+#dish .cr{font-size:max(13px,.13em);color:inherit;opacity:.72;vertical-align:.75em}#dish .cr a{color:inherit}
+#dish{font-size:clamp(40px,10vw,112px);font-weight:850;font-stretch:64%;line-height:.92;letter-spacing:-.01em;margin:8px 0 18px;max-width:15ch;text-wrap:balance;overflow-wrap:break-word}
+#meta{font-size:17px;font-weight:500;margin:0}
+#adj,#src{font-size:15px;margin:8px 0 0;max-width:72ch}
+#adj.warn{color:var(--chili);font-weight:700}
+#src a{color:inherit}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.pool{margin:18px 0 0;font-size:15px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+#note{font-size:15px;font-weight:600;margin:6px 0 0}
+</style>
+<header class="band">
+  <div class="wrap top">
+    <h1>What should we make?</h1>
+    <div class="eat" id="eaters" aria-label="Who's eating"></div>
+  </div>
+  <section class="wrap pick" aria-live="polite">
+    <p class="lead" id="lead">One second</p>
+    <h2 id="dish">Opening the recipe box…</h2>
+    <p id="meta"></p>
+    <p id="src" hidden></p>
+    <p id="adj"></p>
+    <div class="acts">
+      <button class="btn solid" id="next" type="button">Nah, next</button>
+      <button class="btn hot" id="make" type="button" aria-pressed="false">We'll make it</button>
+      <button class="btn" id="show" type="button" aria-expanded="false" aria-controls="rec">Recipe</button>
+      <button class="btn" id="fav" type="button" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21s-7.4-4.5-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.1 4.3 2.4.7-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.4 16.5 12 21 12 21z"/></svg><span>Love it</span></button>
+      <button class="link" id="ban" type="button">Never again</button>
+    </div>
+    <div class="pool"><span id="pool"></span><button class="link" id="invent" type="button" hidden>Ask Claude to invent one</button><button class="link" id="stop" type="button" hidden>Stop</button></div>
+    <p id="note" role="status"></p>
+  </section>
+</header>
+
+<style>
+.rec{padding-block:32px 12px}
+.rgrid{display:grid;gap:28px}
+@media(min-width:880px){.rgrid{grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px}}
+.ings{list-style:none;margin:0;padding:0}
+.ings li{padding:9px 0;border-bottom:1px solid var(--line)}
+.ings li.bad{color:var(--chili)}
+.why{display:block;font-size:14px;color:var(--mute)}
+.ings li.bad .why{color:var(--chili)}
+.steps{margin:0;padding-left:24px}.steps li{margin:0 0 12px;max-width:68ch}
+.opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip.sm{font-size:13px;padding:0 12px}
+</style>
+<section class="rec" id="rec" hidden>
+  <div class="wrap rgrid">
+    <div><h3>Ingredients</h3><p class="muted small" id="rserv"></p><ul class="ings" id="rings"></ul></div>
+    <div><h3>Method</h3><ol class="steps" id="rsteps"></ol><p id="rtip"></p><p class="muted small" id="rstore"></p></div>
+  </div>
+</section>
+
+<main>
+<style>
+.sec{padding-block:48px}
+.rule{border-top:1px solid var(--line)}
+.lede{max-width:66ch;margin:10px 0 0}
+.cols{display:grid;gap:40px}
+@media(min-width:980px){.cols{grid-template-columns:minmax(0,7fr) minmax(0,4fr)}}
+.people{display:grid;gap:16px;margin:18px 0 14px}
+.person{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.phead{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pname{flex:1 1 150px;font-size:22px;font-weight:800;font-stretch:80%;border:0;border-bottom:2px solid var(--line);background:transparent;padding:4px 2px;min-height:44px}
+.lab{font-size:14px;font-weight:800;margin:16px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip.al[aria-pressed=true]{background:var(--chili);border-color:var(--chili);color:var(--chiliink)}
+.dl .chip{display:inline-flex;align-items:center;gap:6px}
+.dk{display:inline-flex}
+.dl .dk .chip:first-child{border-radius:999px 0 0 999px;padding-right:10px}
+.dl .dk .chip.dx{border-radius:0 999px 999px 0;margin-left:-1.5px;padding:0 14px}
+.dl .chip[aria-pressed=true]{background:var(--bg);color:var(--ink);border-color:var(--ink);border-style:dashed}
+.dl .chip small{font-size:12px;font-weight:800;color:var(--mute)}
+.sub{font-size:13px;margin:6px 0 0}
+.adddl{display:flex;gap:8px;margin-top:10px}
+.drole{margin-left:6px;min-height:36px;font-size:14px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:inherit;max-width:100%}
+.adddl input,.filters select,.field{min-height:44px;font-size:16px;border:1.5px solid var(--line);border-radius:12px;padding:0 12px;background:var(--bg)}
+.adddl input{flex:1}
+.hint{font-size:14px;margin:6px 0 0;min-height:1.5em}
+.filters{display:grid;gap:14px;margin-top:18px}
+.shead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.psum{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:8px}
+.psum li{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;padding:12px 16px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.psum b{font-size:19px;font-weight:800;font-stretch:80%}
+.psum span{color:var(--mute);font-size:15px}
+.psum .off{opacity:.6}
+.filters label{display:grid;gap:4px;font-size:14px;font-weight:800}
+</style>
+<section class="sec wrap" id="table">
+  <div class="cols">
+    <div>
+      <div class="shead"><h2>Who's eating</h2><button class="btn" id="pToggle" type="button" aria-expanded="true" aria-controls="pBody">Collapse</button></div>
+      <ul class="psum" id="pSum" hidden></ul>
+      <div id="pBody">
+        <p class="lede">Allergies are hard stops, hidden sources included: soy sauce counts as soy and wheat, Worcestershire as fish. Diets and dislikes work the same way, except optional garnishes just get dropped. When there's a safe swap, the dish stays and the recipe shows it. Mark a dislike OK mixed in and fish sauce or chicken broth can stay while fillets and thighs still can't.</p>
+        <p class="muted small" id="store"></p>
+        <div class="people" id="people"></div>
+        <button class="btn" id="addp" type="button">Add a person</button>
+      </div>
+      <datalist id="ingList"></datalist>
+    </div>
+    <div>
+      <h2>Filters</h2>
+      <p class="lede">These only shape the random pick. Allergies always apply.</p>
+      <div class="filters">
+        <label>Meal<select id="fMeal"><option value="main">Lunch and dinner</option><option value="breakfast">Breakfast</option><option value="snack">Snacks and sides</option><option value="dessert">Desserts</option><option value="any">Anything</option></select></label>
+        <label>Source<select id="fSrc"><option value="all">Every source</option><option value="ours">Written for this page</option><option value="mealdb">TheMealDB</option><option value="mine">Added by you</option></select></label>
+        <label>Time<select id="fTime"><option value="0">Any amount</option><option value="30">30 minutes or less</option><option value="45">45 minutes or less</option><option value="60">An hour or less</option></select></label>
+        <label>Protein<select id="fProtein"><option value="">Any protein</option></select></label>
+        <label>Cuisine<select id="fCuisine"><option value="">Any cuisine</option></select></label>
+        <div class="chips"><button class="chip" id="fFreeze" type="button" aria-pressed="false">Freezer-friendly</button><button class="chip" id="fCold" type="button" aria-pressed="false">Good cold</button><button class="chip" id="fFav" type="button" aria-pressed="false">Loved only</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.whead{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline}
+.wk{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:10px}
+.wk li{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+.wk li>div{flex:1 1 240px}
+.nm{background:none;border:0;padding:0;font-weight:800;font-size:17px;text-align:left;min-height:44px;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
+.wk small,.list small{display:block;color:var(--mute);font-size:14px}
+.warn{color:var(--chili);font-weight:700;font-size:14px;margin:2px 0 0}
+.wk select{min-height:44px;font-size:16px;border:1.5px solid var(--line);border-radius:12px;padding:0 10px;background:var(--bg)}
+.empty{color:var(--mute);padding:10px 0;list-style:none}
+.plan{margin:20px 0 0;padding:16px 18px;border-radius:14px;background:var(--sun);color:var(--sunk);max-width:82ch}
+.plan p{margin:0}.plan p+p{margin-top:6px}
+.ghead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:32px}
+.groc{columns:3 230px;column-gap:32px;margin-top:14px}
+.aisle{break-inside:avoid;margin:0 0 20px}
+.aisle h4{margin:0 0 4px;font-size:15px;font-weight:800}
+.aisle p{margin:0;font-size:15px}
+.gi{display:flex;gap:10px;align-items:flex-start;padding:6px 0;font-size:15px;cursor:pointer}
+.gi input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--chili);flex:none}
+.gi em{font-style:normal;color:var(--mute)}
+.gi small{display:block;color:var(--mute);font-size:13px}
+.gi.done span{text-decoration:line-through;color:var(--mute)}
+#copybox{width:100%;min-height:160px;margin-top:10px;font-size:14px}
+</style>
+<section class="sec wrap rule" id="week">
+  <div class="whead"><h2>This week's prep</h2><p class="muted" id="wsum"></p></div>
+  <ol class="wk" id="wk"></ol>
+  <div id="plan"></div>
+  <div class="ghead"><h3>Grocery list</h3><div class="chips"><button class="btn" id="copy" type="button">Copy list</button><button class="link" id="unchk" type="button">Uncheck all</button></div></div>
+  <div class="groc" id="groc"></div>
+  <textarea id="copybox" class="field" readonly hidden aria-label="Grocery list text"></textarea>
+</section>
+
+<style>
+.imp{display:grid;gap:12px;max-width:820px;margin-top:18px}
+.imp label,.dn,.drow label{display:grid;gap:4px;font-size:14px;font-weight:800}
+.imp textarea{min-height:150px;padding:10px 12px;resize:vertical;font-size:16px}
+#impNote{font-weight:600;margin:4px 0 0;max-width:820px}
+.bm{margin-top:28px;padding:18px;border:1.5px dashed var(--line);border-radius:16px;max-width:820px}
+.bm ol{margin:8px 0 0;padding-left:22px}.bm li{margin:0 0 6px}
+.bm pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:220px;overflow:auto;background:var(--card);padding:10px;border-radius:10px}
+.draft{margin-top:22px;padding:18px;border-radius:16px;background:var(--card);border:1px solid var(--line);max-width:820px}
+.dn input{font-size:20px;font-weight:800}
+.drow{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:12px 0}
+.drow input{width:100px}
+.drow select{min-height:44px;font-size:16px;border:1.5px solid var(--line);border-radius:12px;padding:0 10px;background:var(--bg)}
+.dings{list-style:none;margin:12px 0;padding:0}
+.dings li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.dings .d1{flex:1 1 220px}
+.tag{font-size:13px;font-weight:800;padding:3px 9px;border-radius:999px;background:var(--chili);color:var(--chiliink)}
+.tag.one{background:transparent;color:var(--chili);border:1.5px dashed var(--chili)}
+.tag.none{background:transparent;color:var(--mute);font-weight:500;padding-inline:0}
+.fit{font-weight:800;margin:8px 0}.fit.warn{color:var(--chili);font-size:16px}
+</style>
+<section class="sec wrap rule" id="import">
+  <h2>Add a recipe from another site</h2>
+  <p class="lede">This page can't open other websites itself, so you bring the recipe here. Fastest is the Copy recipe bookmark below. Otherwise select everything on the recipe page, copy it, and paste it here, ads and all.</p>
+  <form class="imp" id="impForm">
+    <label>Recipe link (optional)<input class="field" id="impUrl" type="url" inputmode="url" placeholder="https://…" autocomplete="off"></label>
+    <label>Recipe<textarea class="field" id="impText" placeholder="Paste the recipe page or the Copy recipe result"></textarea></label>
+    <div class="acts" style="margin-top:4px"><button class="btn solid" id="impGo" type="submit">Read it</button><button class="btn" id="impRules" type="button">Rules only</button></div>
+  </form>
+  <p id="impNote" role="status"></p>
+  <div id="impOut"></div>
+  <div class="bm">
+    <h3>The Copy recipe bookmark</h3>
+    <p class="small">Most recipe sites carry a machine-readable copy of the recipe for search engines: exact ingredients, steps and times. This bookmark reads it on the page you're viewing and copies it, so nothing has to guess at the ingredient list. It only reads the page you're on; nothing is sent anywhere.</p>
+    <ol class="small">
+      <li><button class="link" id="bmCopy" type="button">Copy the bookmark code</button></li>
+      <li>Make a new bookmark (on any page), name it Copy recipe, and paste the code in as its URL.</li>
+      <li>On a recipe page, tap the bookmark, then paste here and hit Read it.</li>
+    </ol>
+    <details class="small"><summary>See the code</summary><pre id="bmCode"></pre></details>
+  </div>
+</section>
+
+<style>
+.abar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.abar input{flex:1 1 240px}
+.list{list-style:none;margin:14px 0 0;padding:0;columns:2 400px;column-gap:36px}
+.list li{break-inside:avoid;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+.list li>div:first-child{flex:1 1 220px}
+.st{display:block;font-size:13px;font-weight:800;color:var(--mute)}.st.ok{color:var(--ink)}.st.no{color:var(--chili)}
+.ra{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+</style>
+<section class="sec wrap rule" id="all">
+  <h2>All dishes</h2>
+  <div class="abar"><input class="field" id="q" type="search" placeholder="Search dishes or ingredients" aria-label="Search dishes or ingredients"><button class="chip" id="onlyFit" type="button" aria-pressed="false">Only ones that fit</button></div>
+  <p class="muted small" id="acount"></p>
+  <ul class="list" id="list"></ul>
+</section>
+</main>
+
+<style>
+.foot{padding-block:48px 72px;color:var(--mute);font-size:15px;border-top:1px solid var(--line)}
+.foot h2{color:var(--ink);font-size:30px;margin-bottom:10px}
+.foot p{max-width:74ch;margin:0 0 10px}.foot a{color:inherit}
+</style>
+<footer class="wrap foot">
+  <h2>How the filter decides</h2>
+  <p>Every ingredient in every recipe is tagged for the nine major US allergens plus coconut, and for meat, alcohol, mushrooms, nightshades and onion or garlic. A dish is hidden when a required ingredient hits anyone's allergy, diet or dislike and there's no swap that clears everyone. Optional garnishes are dropped instead.</p>
+  <p>Packaged foods vary by brand. Broths, sauces, curry pastes and spice blends are tagged on the cautious side, and some swaps are a version "labeled gluten-free" or "no shrimp paste," but read the actual label against your allergies. The filter knows what's in the recipe, not what's in your pantry. Imported recipes are tagged by keyword rules and, when available, a small Claude model; a tag either one finds counts. The small superscript after a dish name is its credit. TheMealDB dishes went through the same tagging, with a reviewed list of fixes; their times and servings are estimated.</p>
+  <p>When a swap is needed, the recipe lists every substitute that's safe for everyone eating; tap one to make it the household default. Egg replacers (oil, water and baking powder; flaxseed; applesauce; Bob's Red Mill Egg Replacer) and milk alternatives follow guidance from Kids With Food Allergies and FARE. Swaps depend on what the ingredient does: flax binds meatballs, a mung bean liquid egg scrambles, and lard or shortening only show up for baking. Plain margarine and buttery spreads often contain whey or buttermilk, so they count as dairy.</p>
+  <p>Fridge times follow FoodSafety.gov: cooked leftovers keep 3 to 4 days. Frozen soups and stews are best within 2 to 3 months. Cool food in shallow containers and refrigerate it within 2 hours.</p>
+  <p>Sources: <a href="https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts">FoodSafety.gov cold storage chart</a> · <a href="https://www.fda.gov/food/food-allergensgluten-free-guidance-documents-regulatory-information/frequently-asked-questions-food-allergen-labeling-guidance-industry">FDA allergen labeling FAQ</a> · <a href="https://www.foodallergy.org/resources/substitutions-common-allergens">FARE substitutions</a> · <a href="https://www.foodallergy.org/living-food-allergies/food-allergy-essentials/common-allergens/milk">FARE milk allergy</a> · <a href="https://kidswithfoodallergies.org/?p=2229">Kids With Food Allergies egg substitutes</a>. Recipe data: <a href="https://www.themealdb.com/">TheMealDB</a>, through its free development API; each of those dishes links back to its page there. The rest were written for this page by Claude, or added by you.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
