@@ -108,7 +108,8 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[h
 .pname{flex:1 1 150px;font-size:22px;font-weight:800;font-stretch:80%;border:0;border-bottom:2px solid var(--line);background:transparent;padding:4px 2px;min-height:44px}
 .lab{font-size:14px;font-weight:800;margin:16px 0 6px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip.al[aria-pressed=true]{background:var(--chili);border-color:var(--chili);color:var(--chiliink)}
+.chip.al[aria-pressed=true],.chip.xa{background:var(--chili);border-color:var(--chili);color:var(--chiliink)}
+.xal{display:contents}
 .dl .chip{display:inline-flex;align-items:center;gap:6px}
 .dk{display:inline-flex}
 .dl .dk .chip:first-child{border-radius:999px 0 0 999px;padding-right:10px}
@@ -116,10 +117,11 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[h
 .dl .chip[aria-pressed=true]{background:var(--bg);color:var(--ink);border-color:var(--ink);border-style:dashed}
 .dl .chip small{font-size:12px;font-weight:800;color:var(--mute)}
 .sub{font-size:13px;margin:6px 0 0}
-.adddl{display:flex;gap:8px;margin-top:10px}
+.adddl{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.dlbtns{display:flex;gap:8px}
 .drole{margin-left:6px;min-height:36px;font-size:14px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:inherit;max-width:100%}
 .adddl input,.filters select,.field{min-height:44px;font-size:16px;border:1.5px solid var(--line);border-radius:12px;padding:0 12px;background:var(--bg)}
-.adddl input{flex:1}
+.adddl input{flex:1 1 220px;min-width:0}
 .hint{font-size:14px;margin:6px 0 0;min-height:1.5em}
 .filters{display:grid;gap:14px;margin-top:18px}
 .shead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -136,7 +138,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[h
       <div class="shead"><h2>Who's eating</h2><button class="btn" id="pToggle" type="button" aria-expanded="true" aria-controls="pBody">Collapse</button></div>
       <ul class="psum" id="pSum" hidden></ul>
       <div id="pBody">
-        <p class="lede">Allergies are hard stops, hidden sources included: soy sauce counts as soy and wheat, Worcestershire as fish. Diets and dislikes work the same way, except optional garnishes just get dropped. When there's a safe swap, the dish stays and the recipe shows it. Mark a dislike OK mixed in and fish sauce or chicken broth can stay while fillets and thighs still can't.</p>
+        <p class="lede">Allergies are hard stops, hidden sources included: soy sauce counts as soy and wheat, Worcestershire as fish. Allergic to something that isn't a chip, like avocado or banana? Type it in and tap Allergy. Diets and dislikes work the same way, except optional garnishes just get dropped. When there's a safe swap, the dish stays and the recipe shows it. Mark a dislike OK mixed in and fish sauce or chicken broth can stay while fillets and thighs still can't.</p>
         <p class="muted small" id="store"></p>
         <div class="people" id="people"></div>
         <button class="btn" id="addp" type="button">Add a person</button>
@@ -259,6 +261,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}[h
 <footer class="wrap foot">
   <h2>How the filter decides</h2>
   <p>Every ingredient in every recipe is tagged for the nine major US allergens plus coconut, and for meat, alcohol, mushrooms, nightshades and onion or garlic. A dish is hidden when a required ingredient hits anyone's allergy, diet or dislike and there's no swap that clears everyone. Optional garnishes are dropped instead.</p>
+  <p>An allergy you type in yourself, like avocado or kiwi, matches ingredient names, plurals and other names included (kiwifruit, guacamole), plus things made from it that a dislike would let pass: avocado oil for avocado, olive oil for olives, plantains and banana leaves for banana. Typing eggs, milk, nuts or seafood turns on the matching allergens instead, because those hide in more places than a name can catch. Packaged foods aren't tagged for typed-in allergies, so read the label.</p>
   <p>Packaged foods vary by brand. Broths, sauces, curry pastes and spice blends are tagged on the cautious side, and some swaps are a version "labeled gluten-free" or "no shrimp paste," but read the actual label against your allergies. The filter knows what's in the recipe, not what's in your pantry. Imported recipes are tagged by keyword rules and, when available, a small Claude model; a tag either one finds counts. The small superscript after a dish name is its credit. TheMealDB dishes went through the same tagging, with a reviewed list of fixes; their times and servings are estimated.</p>
   <p>When a swap is needed, the recipe lists every substitute that's safe for everyone eating; tap one to make it the household default. Egg replacers (oil, water and baking powder; flaxseed; applesauce; Bob's Red Mill Egg Replacer) and milk alternatives follow guidance from Kids With Food Allergies and FARE. Swaps depend on what the ingredient does: flax binds meatballs, a mung bean liquid egg scrambles, and lard or shortening only show up for baking. Plain margarine and buttery spreads often contain whey or buttermilk, so they count as dairy.</p>
   <p>Fridge times follow FoodSafety.gov: cooked leftovers keep 3 to 4 days. Frozen soups and stews are best within 2 to 3 months. Cool food in shallow containers and refrigerate it within 2 hours.</p>

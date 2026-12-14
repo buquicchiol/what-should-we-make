@@ -49,17 +49,37 @@ const MP = (() => {
     return w;
   }
   const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const termRe = t => new RegExp('(^|[^a-zà-ÿ])' + reEsc(singular(t)) + '(e?s)?($|[^a-zà-ÿ])', 'i');
+  const termRe = t => {
+    const s = singular(t);
+    // a -y word's plural is -ies: strawberries, anchovies
+    const body = /[^aeiou]y$/.test(s) ? reEsc(s.slice(0, -1)) + '(?:y|ies)' : reEsc(s) + '(?:e?s)?';
+    return new RegExp('(^|[^a-zà-ÿ])' + body + '($|[^a-zà-ÿ])', 'i');
+  };
   // "nut-free pesto" or "vegan butter (soy/nut/coconut-free)" must not match a dislike of nuts or coconut
   const FREE_RE = /[a-z'\/]*[a-z]-free\b/gi;
   const unfree = s => String(s).replace(FREE_RE, ' ');
 
-  /* Does a pantry entry match a free-text dislike like "olives" or "cilantro"? */
-  function termHits(def, term) {
+  /* Words that name one of the standard allergens. Typed as an allergy they turn on the allergen itself,
+     which also covers what a word can't: brioche for eggs, walnuts and peanut butter for "nuts". */
+  const ALLERGY_WORDS = {
+    dairy: ['dairy'], milk: ['dairy'], lactose: ['dairy'], casein: ['dairy'], whey: ['dairy'],
+    egg: ['egg'], fish: ['fish'], 'finned fish': ['fish'],
+    shellfish: ['shellfish'], crustacean: ['shellfish'], mollusk: ['shellfish'], mollusc: ['shellfish'],
+    seafood: ['fish', 'shellfish'],
+    'tree nut': ['treenut'], treenut: ['treenut'], nut: ['treenut', 'peanut'], peanut: ['peanut'], groundnut: ['peanut'],
+    gluten: ['gluten'], wheat: ['gluten'], soy: ['soy'], soya: ['soy'], soybean: ['soy'],
+    sesame: ['sesame'], 'sesame seed': ['sesame'], coconut: ['coconut'],
+  };
+  const allergyKeys = term => { const t = norm(term); return ALLERGY_WORDS[t] || ALLERGY_WORDS[singular(t)] || null; };
+
+  /* Does a pantry entry match a free-text dislike like "olives" or "cilantro"?
+     An allergy also counts def.rel: things a dislike can ignore but an allergy can't (avocado oil, plantains for banana). */
+  function termHits(def, term, allergy) {
     const t = norm(term);
     if (!t || GROUPS[t]) return false;
     if (WORD_TAGS[t] && WORD_TAGS[t].some(x => (def.t || []).includes(x))) return true;
     const s = singular(t);
+    if (allergy && (def.rel || []).some(x => singular(x) === s)) return true;
     if ((def.not || []).some(x => singular(x) === s)) return false;
     const re = termRe(t);
     return re.test(unfree(def.n)) || (def.aka || []).some(a => re.test(unfree(a)));
@@ -80,6 +100,16 @@ const MP = (() => {
       const who = p.name || 'Someone';
       for (const a of p.allergens || []) if (AKEYS.includes(a)) add(a, who, 'allergy');
       for (const d of p.diets || []) { const D = DIETS.find(x => x.k === d); if (D) D.t.forEach(t => add(t, who, D.l.toLowerCase())); }
+      // allergies to foods outside the standard list (avocado, banana): hard stops, never "OK mixed in"
+      for (const x of p.allergyFoods || []) {
+        const t = norm(x), g = GROUPS[t], keys = allergyKeys(t);
+        if (!t) continue;
+        if (keys) keys.forEach(k => add(k, who, 'allergy'));
+        else if (g && g.t) add(g.t, who, 'allergy');
+        else if (g && g.spicy) spicy.push(who);
+        else if (WORD_TAGS[t]) WORD_TAGS[t].forEach(tg => add(tg, who, 'allergy'));
+        else terms.push({ term: t, who, kind: 'allergy' });
+      }
       const soft = new Set((p.soft || []).map(norm));
       for (const x of p.dislikes || []) {
         const t = norm(x), g = GROUPS[t], s = soft.has(t);
@@ -104,8 +134,8 @@ const MP = (() => {
       if (by.length) out.push({ tag: t, by });
     }
     for (const tm of ex.terms) {
-      const h = hidHit(def, tm.term);
-      if (tm.soft ? !h && termHits(def, tm.term) : h || termHits(def, tm.term)) out.push({ term: tm.term, by: [{ who: tm.who, kind: 'dislike' }] });
+      const h = hidHit(def, tm.term), al = tm.kind === 'allergy';
+      if (tm.soft ? !h && termHits(def, tm.term) : h || termHits(def, tm.term, al)) out.push({ term: tm.term, by: [{ who: tm.who, kind: al ? 'allergy' : 'dislike' }] });
     }
     return out;
   }
@@ -285,6 +315,21 @@ const MP = (() => {
       if (k.length > (best ? best.n.length : 3) && termRe(k).test(s)) best = dict[k];
     }
     return best ? { def: best, exact: false } : null;
+  }
+  /* The one pantry item that lists this exact name as another name for itself: kiwifruit -> kiwi, plantain -> plantains.
+     Generic words and names two items share don't count: "fish" must not pick up everything cod is called. */
+  const ALIAS_DENY = new Set(['fish', 'beans', 'broth', 'stock', 'cheese', 'bread', 'buns', 'nuts', 'tortillas', 'egg', 'eggs', 'milk', 'mayo',
+    'pesto', 'curry paste', 'kimchi', 'miso', 'tofu', 'rice', 'oats', 'breadcrumbs', 'seafood', 'chicken', 'lettuce', 'mushrooms', 'squash',
+    'salmon', 'tomatoes', 'pepper', 'oil', 'vinegar', 'sugar', 'cream', 'butter', 'salt', 'pasta', 'noodles', 'wine', 'chile', 'chili pepper', 'yogurt']);
+  function aliasOf(dict, item) {
+    const s = norm(item), ss = singular(s);
+    if (!s || ALIAS_DENY.has(s) || ALIAS_DENY.has(ss)) return null;
+    let found = null;
+    for (const k in dict) {
+      if (k.includes(',') || k.includes('+')) continue;
+      if ((dict[k].aka || []).some(a => { const n = norm(a); return n === s || singular(n) === ss; })) { if (found) return null; found = dict[k]; }
+    }
+    return found;
   }
 
   const UNIT_MAP = {
@@ -482,6 +527,14 @@ const MP = (() => {
     if (want) { d.role = role; if (dict[want].pl) d.pl = dict[want].pl; if (dict[want].buy) d.buy = dict[want].buy; }
     if (hit && hit.exact && hit.def.sw) d.sw = hit.def.sw;
     if (hit && hit.exact && hit.def.hid) d.hid = hit.def.hid;
+    // carry the pantry item's other names and allergy relations, so "kiwifruit" still matches a kiwi allergy
+    const same = hit && hit.exact ? hit.def : aliasOf(dict, item);
+    if (same) {
+      const aka = [...new Set([same.n, ...(same.aka || [])].map(norm))].filter(a => a !== d.n);
+      if (aka.length) d.aka = aka;
+      if (same.rel) d.rel = same.rel;
+      if (same.not) d.not = same.not;
+    }
     const ing = { q, u, n: item, d };
     if (m) ing.m = m;
     if (g.optional === true || g.o) ing.o = 1;
@@ -523,6 +576,9 @@ const MP = (() => {
         r: Array.isArray(x.d.r) ? x.d.r.filter(t => AKEYS.includes(t)) : [], k: Array.isArray(x.d.k) ? x.d.k.filter(t => AKEYS.includes(t)) : [],
         sw: Array.isArray(x.d.sw) ? x.d.sw.filter(s => typeof s === 'string').slice(0, 5) : undefined,
         hid: Array.isArray(x.d.hid) ? x.d.hid.filter(s => typeof s === 'string').map(s => s.slice(0, 30)).slice(0, 8) : undefined,
+        aka: Array.isArray(x.d.aka) ? x.d.aka.filter(s => typeof s === 'string').map(s => s.slice(0, 60)).slice(0, 8) : undefined,
+        rel: Array.isArray(x.d.rel) ? x.d.rel.filter(s => typeof s === 'string').map(s => s.slice(0, 30)).slice(0, 8) : undefined,
+        not: Array.isArray(x.d.not) ? x.d.not.filter(s => typeof s === 'string').map(s => s.slice(0, 30)).slice(0, 8) : undefined,
         role: typeof x.d.role === 'string' && ROLE_LABEL[x.d.role] ? x.d.role : undefined,
         pl: typeof x.d.pl === 'string' ? x.d.pl.slice(0, 80) : undefined,
         buy: typeof x.d.buy === 'string' ? x.d.buy.slice(0, 80) : undefined },
@@ -542,7 +598,7 @@ const MP = (() => {
   const api = {
     ALLERGENS, AKEYS, DIETS, GROUPS, TAG_LABEL, ALL_TAGS, PROTEINS, AISLES,
     ROLE_ITEMS, ROLE_LABEL, MEALS, roleFamily, recipeSignals, ruleRole, mealOf, sourceOf,
-    norm, singular, termHits, hidHit, softNotes, hiddenIn, exclusions, conflicts, check, resolve, whyText, inPool, orderSwaps, swapOptions, perText,
+    norm, singular, allergyKeys, aliasOf, termHits, hidHit, softNotes, hiddenIn, exclusions, conflicts, check, resolve, whyText, inPool, orderSwaps, swapOptions, perText,
     fq, unitFmt, nameFmt, amount, plural, grocery, groceryQty, scanTags, lookup, unitNorm, parseQ, parseLines,
     buildIngredient, buildRecipe, sanitizeCustom, parseLine, fromLD, clean, guessProtein,
   };
@@ -575,7 +631,10 @@ const queue = new Map();
 const strs = v => Array.isArray(v) ? v.filter(x => typeof x === 'string').map(x => x.slice(0, 40)).slice(0, 40) : [];
 function people() {
   return Object.entries(S.people).filter(([, p]) => p && typeof p === 'object')
-    .map(([id, p]) => { const dislikes = strs(p.dislikes); return { id, name: String(p.name || '').slice(0, 40), on: p.on !== false, allergens: strs(p.allergens), diets: strs(p.diets), dislikes, soft: strs(p.soft).filter(t => dislikes.includes(t)), order: +p.order || 0 }; })
+    .map(([id, p]) => {
+      const allergyFoods = [...new Set(strs(p.allergyFoods).map(MP.norm).filter(Boolean))], dislikes = strs(p.dislikes).filter(t => !allergyFoods.includes(t));
+      return { id, name: String(p.name || '').slice(0, 40), on: p.on !== false, allergens: strs(p.allergens), allergyFoods, diets: strs(p.diets), dislikes, soft: strs(p.soft).filter(t => dislikes.includes(t)), order: +p.order || 0 };
+    })
     .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 }
 const EX = () => MP.exclusions(people());
@@ -592,7 +651,7 @@ function rebuild() {
 }
 const pool = () => { const ex = EX(), mk = marks(); return ALL.filter(r => MP.inPool(r, F, mk) && MP.check(r, ex, D, prefs()).ok); };
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-const sig = () => JSON.stringify([F, people().filter(p => p.on).map(p => [p.allergens, p.diets, p.dislikes, p.soft]), marks(), ALL.map(r => r.id).join()]);
+const sig = () => JSON.stringify([F, people().filter(p => p.on).map(p => [p.allergens, p.allergyFoods, p.diets, p.dislikes, p.soft]), marks(), ALL.map(r => r.id).join()]);
 function refreshPool() {
   const s = sig();
   if (s === lastSig) return;
@@ -639,7 +698,7 @@ function goDevice(msg) {
   const m = ls.get('mp.state') || ls.get('mp.mirror');
   for (const k of COLS) S[k] = m && m[k] && typeof m[k] === 'object' ? m[k] : {};
   if (!Object.keys(S.people).length) {
-    const blank = { on: true, allergens: [], diets: [], dislikes: [], soft: [] };
+    const blank = { on: true, allergens: [], allergyFoods: [], diets: [], dislikes: [], soft: [] };
     S.people = { me: Object.assign({ name: 'Me', order: 0 }, blank), partner: Object.assign({ name: 'Partner', order: 1 }, blank) };
   }
   say(msg || '');
@@ -764,11 +823,11 @@ function renderRec() {
 
 function personShell() {
   return `<div class="phead"><input class="pname" aria-label="Name" maxlength="40" autocomplete="off"><button class="chip" type="button" data-act="on" aria-pressed="true">Eating this week</button><button class="link" type="button" data-act="delp">Remove</button></div>
-<p class="lab">Allergies</p><div class="chips">${MP.ALLERGENS.map(a => `<button class="chip al" type="button" data-al="${a.k}" aria-pressed="false">${esc(a.l)}</button>`).join('')}</div>
+<p class="lab">Allergies</p><div class="chips">${MP.ALLERGENS.map(a => `<button class="chip al" type="button" data-al="${a.k}" aria-pressed="false">${esc(a.l)}</button>`).join('')}<span class="xal"></span></div>
 <p class="lab">Diet</p><div class="chips">${MP.DIETS.map(d => `<button class="chip" type="button" data-di="${d.k}" aria-pressed="false">${esc(d.l)}</button>`).join('')}</div>
 <p class="lab">Won't eat</p><div class="chips dl"></div>
 <p class="sub muted dlsub" hidden>Tap one to mark it OK mixed in: fine in a sauce, broth, paste or batter (fish sauce, chicken broth, kimchi, eggs in a cake), still out where you'd bite into it. Allergies and diets never bend.</p>
-<form class="adddl"><input list="ingList" placeholder="cilantro, olives, mushrooms…" aria-label="Add something this person won't eat" maxlength="60" autocomplete="off"><button class="btn" type="submit">Add</button></form>
+<form class="adddl"><input list="ingList" placeholder="avocado, cilantro, olives…" aria-label="A food this person won't eat or is allergic to" maxlength="60" autocomplete="off"><span class="dlbtns"><button class="btn" type="submit" value="dl">Won't eat</button><button class="btn" type="submit" value="al">Allergy</button></span></form>
 <p class="hint muted"></p>`;
 }
 function renderPeople() {
@@ -783,6 +842,7 @@ function renderPeople() {
     $('[data-act=on]', el).setAttribute('aria-pressed', String(p.on));
     $('[data-act=on]', el).textContent = p.on ? 'Eating this week' : 'Not eating this week';
     el.querySelectorAll('[data-al]').forEach(b => { b.setAttribute('aria-pressed', String(p.allergens.includes(b.dataset.al))); b.disabled = lock; });
+    $('.xal', el).innerHTML = p.allergyFoods.map((t, i) => `<button class="chip xa" type="button" data-act="unalf" data-i="${i}" aria-label="Remove the ${esc(t)} allergy"${lock ? ' disabled' : ''}>${esc(t)} <span aria-hidden="true">×</span></button>`).join('');
     el.querySelectorAll('[data-di]').forEach(b => { b.setAttribute('aria-pressed', String(p.diets.includes(b.dataset.di))); b.disabled = lock; });
     $('.dl', el).innerHTML = p.dislikes.length ? p.dislikes.map((d, i) => {
       const x = `<button class="chip${spicyDl(d) ? '' : ' dx'}" type="button" data-act="undl" data-i="${i}" aria-label="Remove ${esc(d)}"${lock ? ' disabled' : ''}>${spicyDl(d) ? esc(d) + ' ' : ''}<span aria-hidden="true">×</span></button>`;
@@ -802,14 +862,15 @@ function renderPeople() {
 const spicyDl = d => !!(MP.GROUPS[d] && MP.GROUPS[d].spicy);
 function personSummary(p) {
   const parts = [];
-  if (p.allergens.length) parts.push('allergic to ' + listNames(p.allergens.map(k => MP.TAG_LABEL[k])));
+  const al = p.allergens.map(k => MP.TAG_LABEL[k]).concat(p.allergyFoods);
+  if (al.length) parts.push('allergic to ' + listNames(al));
   if (p.diets.length) parts.push(p.diets.map(k => ((MP.DIETS.find(d => d.k === k) || {}).l || k).toLowerCase()).join(', '));
   if (p.dislikes.length) parts.push('won’t eat ' + listNames(p.dislikes.map(d => p.soft.includes(d) ? d + ' (OK mixed in)' : d)));
   return parts.length ? parts.join(' · ') : 'eats everything';
 }
 function renderFold(ps) {
   // Default: collapsed once someone has settings, decided once per visit so it never flips mid-edit.
-  if (foldDefault == null && ready) foldDefault = ps.some(p => p.allergens.length || p.diets.length || p.dislikes.length);
+  if (foldDefault == null && ready) foldDefault = ps.some(p => p.allergens.length || p.allergyFoods.length || p.diets.length || p.dislikes.length);
   const folded = foldPref != null ? !!foldPref : !!foldDefault;
   $('#pBody').hidden = folded;
   $('#pSum').hidden = !folded;
@@ -896,8 +957,21 @@ function renderAll() {
 /* ---------- people ---------- */
 const personById = id => people().find(p => p.id === id);
 function savePerson(p, patch) {
-  const n = Object.assign({ name: p.name, on: p.on, allergens: p.allergens, diets: p.diets, dislikes: p.dislikes, soft: p.soft, order: p.order }, patch);
+  const n = Object.assign({ name: p.name, on: p.on, allergens: p.allergens, allergyFoods: p.allergyFoods, diets: p.diets, dislikes: p.dislikes, soft: p.soft, order: p.order }, patch);
   return put('people', p.id, n);
+}
+/* What tapping Allergy did: standard words turn on their chip; anything else becomes a hard stop matched by name. */
+function allergyHint(name, words, foods) {
+  const out = words.map(w => `“${w}” turned on ${listNames(MP.allergyKeys(w).map(k => MP.ALLERGENS.find(a => a.k === k).l))}.`);
+  for (const f of foods) {
+    const g = MP.GROUPS[f];
+    if (g) { out.push(g.spicy ? `Spicy dishes are out for ${name}.` : `${cap(f)} are out for ${name}: every ingredient tagged ${MP.TAG_LABEL[g.t]}, sauces included.`); continue; }
+    const hits = Object.values(D).filter(d => !/[,+]/.test(d.n) && (MP.termHits(d, f, true) || MP.hidHit(d, f))).map(d => d.n);
+    out.push(hits.length ? `${cap(f)} is out for ${name} wherever it shows up, hidden or not. Matches ${hits.slice(0, 6).join(', ')}${hits.length > 6 ? ` and ${hits.length - 6} more` : ''}.`
+      : `${cap(f)} is out for ${name}. Nothing in the recipe set has it yet; recipes you import get checked for it.`);
+  }
+  if (foods.some(f => !MP.GROUPS[f])) out.push('Packaged foods aren’t tagged for it, so read labels.');
+  return out.join(' ');
 }
 function dislikeHint(v) {
   return v.split(',').map(t => MP.norm(t)).filter(Boolean).map(term => {
@@ -931,15 +1005,15 @@ const ALLERGY_RULES = 'Include hidden sources: soy sauce = soy and gluten; Worce
 function inventPrompt() {
   const ex = EX();
   const softOnly = t => ex.tags.get(t).every(b => b.soft);
-  const al = [...ex.tags.keys()].filter(t => MP.AKEYS.includes(t) && !softOnly(t)).map(t => MP.TAG_LABEL[t]);
+  const al = [...ex.tags.keys()].filter(t => MP.AKEYS.includes(t) && !softOnly(t)).map(t => MP.TAG_LABEL[t]).concat(ex.terms.filter(t => t.kind === 'allergy').map(t => t.term));
   const other = [...ex.tags.keys()].filter(t => !MP.AKEYS.includes(t) && !softOnly(t)).map(t => MP.TAG_LABEL[t]);
   const hidOk = [...ex.tags.keys()].filter(softOnly).map(t => MP.TAG_LABEL[t]).concat(ex.terms.filter(t => t.soft).map(t => t.term));
   const have = shuffle(ALL.map(r => r.n)).slice(0, 40);
   return [
     'Invent one recipe for people who meal prep: it must keep 4 days in the fridge and reheat well, or be good cold. It serves 4.',
-    al.length ? `Hard rule: it contains no ${al.join(', ')}. ${ALLERGY_RULES}` : '',
+    al.length ? `Hard rule: it contains no ${al.join(', ')}, in any form, including oils, flours and sauces made from them. ${ALLERGY_RULES}` : '',
     other.length ? `It also contains no ${other.join(', ')}.` : '',
-    ex.terms.some(t => !t.soft) ? `Don't use: ${ex.terms.filter(t => !t.soft).map(t => t.term).join(', ')}.` : '',
+    ex.terms.some(t => !t.soft && t.kind !== 'allergy') ? `Don't use: ${ex.terms.filter(t => !t.soft && t.kind !== 'allergy').map(t => t.term).join(', ')}.` : '',
     hidOk.length ? `No ${hidOk.join(', ')} that you'd see or bite into; a little hidden in a sauce, broth or paste (fish sauce, Worcestershire, chicken broth) is fine.` : '',
     ex.spicy.length ? 'Not spicy.' : '',
     F.time ? `Total time ${F.time} minutes or less.` : '',
@@ -1165,7 +1239,7 @@ document.addEventListener('click', async e => {
     case 'addp': {
       const ps = people();
       const nid = 'p' + Date.now().toString(36);
-      await put('people', nid, { name: 'Person ' + (ps.length + 1), on: true, allergens: [], diets: [], dislikes: [], soft: [], order: ps.reduce((m, p) => Math.max(m, p.order), 0) + 1 });
+      await put('people', nid, { name: 'Person ' + (ps.length + 1), on: true, allergens: [], allergyFoods: [], diets: [], dislikes: [], soft: [], order: ps.reduce((m, p) => Math.max(m, p.order), 0) + 1 });
       const el = [...$('#people').children].find(c => c.dataset.pid === nid);
       if (el) $('.pname', el).select();
       return;
@@ -1206,6 +1280,7 @@ document.addEventListener('click', async e => {
     if (b.dataset.di) { const on = !p.diets.includes(b.dataset.di); return savePerson(p, { diets: on ? p.diets.concat(b.dataset.di) : p.diets.filter(x => x !== b.dataset.di) }); }
     if (act === 'on') return savePerson(p, { on: !p.on });
     if (act === 'undl') { const d = p.dislikes[+b.dataset.i]; return savePerson(p, { dislikes: p.dislikes.filter((_, i) => i !== +b.dataset.i), soft: p.soft.filter(x => x !== d) }); }
+    if (act === 'unalf') { $('.hint', card).textContent = ''; return savePerson(p, { allergyFoods: p.allergyFoods.filter((_, i) => i !== +b.dataset.i) }); }
     if (act === 'dlsoft') {
       const d = p.dislikes[+b.dataset.i];
       if (!d) return;
@@ -1239,11 +1314,22 @@ document.addEventListener('submit', e => {
   if (f.classList.contains('adddl')) {
     const card = f.closest('.person'), p = card && personById(card.dataset.pid), input = $('input', f);
     if (!p) return;
-    const add = input.value.split(',').map(t => MP.norm(t)).filter(Boolean).filter(t => !p.dislikes.includes(t));
-    if (!add.length) return;
+    const terms = [...new Set(input.value.split(',').map(t => MP.norm(t)).filter(Boolean))];
+    if (!terms.length) return;
     input.value = '';
-    $('.hint', card).textContent = dislikeHint(add.join(', '));
-    savePerson(p, { dislikes: p.dislikes.concat(add).slice(0, 40) });
+    if (e.submitter && e.submitter.value === 'al') {
+      // "eggs" or "nuts" turn on the standard allergen; anything else is a hard stop by name. An allergy replaces a dislike of the same thing.
+      const words = terms.filter(t => MP.allergyKeys(t)), foods = terms.filter(t => !MP.allergyKeys(t));
+      $('.hint', card).textContent = allergyHint(p.name || 'them', words, foods);
+      return savePerson(p, {
+        allergens: [...new Set(p.allergens.concat(words.flatMap(t => MP.allergyKeys(t))))],
+        allergyFoods: [...new Set(p.allergyFoods.concat(foods))].slice(0, 40),
+        dislikes: p.dislikes.filter(d => !terms.includes(d)), soft: p.soft.filter(d => !terms.includes(d)),
+      });
+    }
+    const add = terms.filter(t => !p.dislikes.includes(t) && !p.allergyFoods.includes(t)), already = terms.filter(t => p.allergyFoods.includes(t));
+    $('.hint', card).textContent = [add.length ? dislikeHint(add.join(', ')) : '', already.length ? `${cap(listNames(already))} ${already.length > 1 ? 'are' : 'is'} already an allergy, which covers it.` : ''].filter(Boolean).join(' ');
+    if (add.length) savePerson(p, { dislikes: p.dislikes.concat(add).slice(0, 40) });
   }
 });
 document.addEventListener('input', e => {

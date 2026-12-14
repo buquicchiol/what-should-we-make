@@ -257,8 +257,8 @@
 {"n":"sumac","a":"spices","t":[]},
 {"n":"kosher salt","a":"staples","t":[],"aka":["salt"]},
 {"n":"black pepper","a":"staples","t":[],"not":["pepper","peppers"]},
-{"n":"olive oil","a":"staples","t":[],"not":["olive","olives"]},
-{"n":"neutral oil","a":"staples","t":[],"aka":["vegetable oil","canola oil","avocado oil"]},
+{"n":"olive oil","a":"staples","t":[],"sw":["neutral oil"],"not":["olive","olives"],"rel":["olive"]},
+{"n":"neutral oil","a":"staples","t":[],"aka":["vegetable oil","canola oil"]},
 {"n":"vegan butter","a":"dairy","t":["soy","treenut","coconut"],"sw":["vegan butter (soy/nut/coconut-free)","olive oil"],"aka":["plant butter","dairy-free butter","vegan margarine"],"note":"plant oils whipped with water, basically dairy-free margarine. Many use soybean oil or soy lecithin and some use cashews or coconut oil, so check the label. For baking, sticks are the safer bet: tubs can hold more water and air"},
 {"n":"dairy-free cream cheese","a":"dairy","t":["soy","treenut","coconut"],"aka":["vegan cream cheese"],"note":"bases vary (almond, cashew, soy, coconut), so check the label"},
 {"n":"dairy-free ricotta","a":"dairy","t":["soy","treenut","coconut"],"aka":["vegan ricotta"],"note":"often almond- or tofu-based, so check the label"},
@@ -305,5 +305,12 @@
 {"n":"alcohol-free vanilla","a":"spices","t":[],"aka":["vanilla flavoring","vanilla powder"],"note":"glycerin-based vanilla or vanilla powder; same amount"},
 {"n":"bread","a":"bakery","t":["gluten","dairy","egg","soy","sesame"],"sw":["bread, label checked","gluten-free bread, label checked"],"aka":["loaf"],"note":"sandwich breads and rolls often have milk, egg, soy or sesame"},
 {"n":"bread, label checked","a":"bakery","t":["gluten"],"aka":["loaf"],"pl":"loaves, label checked","note":"bread whose label lists none of the allergens above"},
-{"n":"gluten-free bread, label checked","a":"bakery","t":[],"aka":["loaf"],"pl":"gluten-free loaves, label checked","note":"gluten-free breads often use egg or milk, so check the label for anything above"}
+{"n":"gluten-free bread, label checked","a":"bakery","t":[],"aka":["loaf"],"pl":"gluten-free loaves, label checked","note":"gluten-free breads often use egg or milk, so check the label for anything above"},
+{"n":"avocado oil","a":"staples","t":[],"sw":["neutral oil","olive oil"],"not":["avocado"],"rel":["avocado"]},
+{"n":"guacamole","a":"produce","t":["allium","nightshade"],"aka":["guac","avocado dip"],"hid":["cilantro"]},
+{"n":"plantains","a":"produce","t":[],"aka":["plantain","cooking banana"],"not":["banana"],"rel":["banana"]},
+{"n":"banana leaves","a":"produce","t":[],"aka":["banana leaf"],"not":["banana"],"rel":["banana"]},
+{"n":"banana peppers","a":"produce","t":["nightshade"],"aka":["banana pepper"],"not":["banana"]},
+{"n":"water chestnuts","a":"pantry","t":[],"aka":["water chestnut"],"not":["chestnut"]},
+{"n":"kiwi","a":"produce","t":[],"aka":["kiwifruit","kiwi fruit"]}
 ]
